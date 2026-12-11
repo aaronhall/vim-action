@@ -1,6 +1,6 @@
 # Accessibility 어댑터
 
-- **Last updated**: 2026-08-20 (문서 분할 — [strategy-dispatch.md](strategy-dispatch.md)에서 이관 + 낡은 문언 갱신: `.illegalArgument` 재심사 종결 반영, Notion 제외 수단을 거부 목록으로 정정)
+- **Last updated**: 2026-12-08 (`r{문자}` 하이브리드 추가)
 
 ## 현재 구조
 
@@ -13,6 +13,8 @@
 | 액션 | 실행 |
 |---|---|
 | `.move` (j/k 제외 + append 2) | AX 캐럿 쓰기 |
+| `.moveTill` · `.edit(_, .till)` (`t`) | **AX 전용** — 이동은 캐럿 쓰기, 편집은 하이브리드. keyboard 경로·`unproven`은 미지원 스킵(위임 시퀀스 없음). 탐색은 커서 문자 다음부터 현재 논리 줄 안, count개 미달은 `.invalid` ([20261207_till-motion-ax-only.md](../../decisions/references/20261207_till-motion-ax-only.md)) |
+| `.replaceCharacter` (`r`) | 하이브리드 — 대상 count글자를 AX 선택(되읽어 검증) + 문자 타이핑·`←` 한 그룹. 줄에 글자가 모자라면 `.invalid`, `unproven`은 keyboard 위임 ([20261208_replace-character-typed-both-strategies.md](../../decisions/references/20261208_replace-character-typed-both-strategies.md)) |
 | `.move(.lineUp/.lineDown)` | 위임 — 오프셋 대입은 희망 열(desired column)을 잃는다 |
 | `.edit` 전 범위 | 하이브리드 — AX 범위 선택(**되읽어 검증** 후) + `Cmd-X`/`Cmd-C` 1타 위임. yank collapse는 **게시 `←`** — AX 캐럿 쓰기는 게시를 상시 이겨 빈 복사가 된다 ([20260808_ax-collapse-posted-arrow-not-caret-write.md](../../decisions/references/20260808_ax-collapse-posted-arrow-not-caret-write.md)) |
 | Visual 4종 | AX 범위 쓰기 |

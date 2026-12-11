@@ -1,6 +1,6 @@
 # Keyboard 어댑터
 
-- **Last updated**: 2026-08-31 (편집 그룹 페이싱 — 단일 청크 한정 `editGroupPaced` 추가)
+- **Last updated**: 2026-12-08 (`r{문자}` 치환 추가)
 
 ## 현재 구조
 
@@ -18,7 +18,7 @@
 | 액션 | `.textArea` | `.textField` | `.nonText` | `.unresolved` |
 |---|---|---|---|---|
 | `.move` · `.scroll` | 게시 | 게시 | **게시** | **게시** |
-| `.edit` · Visual 4종 · `.paste` · `.undo` · `.redo` | 게시 | 게시 | `nil` 스킵 | `nil` 스킵 |
+| `.edit` · `.replaceCharacter` · Visual 4종 · `.paste` · `.undo` · `.redo` | 게시 | 게시 | `nil` 스킵 | `nil` 스킵 |
 | `.openLine` (`o`/`O`) | 게시 | **`nil` 스킵** | `nil` 스킵 | `nil` 스킵 |
 
 `.nonText`에서 모션·스크롤이 살아남는 것은 위험 축이 "비텍스트인가"가 아니라 **"앱이 이미 아는 명령인가"** 이기 때문이다(Finder에서 `p`는 파일 붙여넣기, 화살표는 무해·유용). 엔진이 이미 키를 삼킨 뒤라 스킵은 완전 무동작이다 ([20260801_non-text-filter-keeps-motion-and-scroll.md](../../decisions/references/20260801_non-text-filter-keeps-motion-and-scroll.md)). `.unresolved`가 `.nonText`와 같은 열인 것은 **모르는 동안은 위험 어휘를 보류한다**는 규칙이고, 모션·스크롤까지 막지 않는 것은 이 창이 앱을 옮길 때마다 열리기 때문이다 ([20260801_unresolved-window-after-app-switch.md](../../decisions/references/20260801_unresolved-window-after-app-switch.md)).
@@ -36,6 +36,10 @@
 어댑터의 스킵은 **네 종류로 갈린다**: 매퍼 `nil` = 미지원 / `skipped` = 지원하지만 이번 입력에는 게시할 것 없음(사유를 아는 자리에서 자체 로그) / `layoutBlocked` = 비-QWERTY 보류(별도 요약) / `disabledByProfile` = 프로파일 disable(별도 요약). 섞이면 심사자가 구현된 어휘를 미구현으로, 사용자 설정을 버그로 읽는다.
 
 **편집과 Visual은 분류 프로브가 셋**이다 — 매퍼가 읽기를 받으면서 `nil`이 "미지원"과 "정확화가 증명한 무게시" 두 뜻을 갖기 때문이다. 전용 함수 `classifyEdit`/`classifyVisual`이 ① 정확화 입력을 넘긴 호출 → ② 정확화 프로브(입력 없이 재조회, 값이 나오면 `.skipped`) → ③ builtIn 프로브(`profile: .empty`, 정확화 입력 비수신) 순서로 묻고, 그 순서를 **구조가 강제한다**(정확화 입력을 받는 자리를 각 함수 안 한 곳으로 닫음 — 어긋나면 정확화 결과가 `.unsupported`로 오집계. 매퍼 쪽도 같다 — `VisualKeyMapper.keyStrokes(...anchor:)`의 `anchor`에 기본값이 없어 호출부가 상태를 조용히 빠뜨리면 컴파일이 실패한다). 모션·명령 매퍼는 프로브 둘이다 ([20260803_edit-keystrokes-takes-focused-text.md](../../decisions/references/20260803_edit-keystrokes-takes-focused-text.md)).
+
+### 치환(`r`)
+
+`CommandKeyMapper.replaceStrokeGroups`가 `[⌦, 문자]`×count + `←`를 낸다(그룹 단위로 중단 가능, 합계 8타 이하면 페이싱). 문자는 `KeyStroke(typing:)`의 유니코드 입력이라 클립보드를 거치지 않는다. 실행 전 캐럿 주변을 읽어 논리 줄에 count글자가 없으면 스킵하고, 읽기 실패는 그대로 게시한다 ([20261208_replace-character-typed-both-strategies.md](../../decisions/references/20261208_replace-character-typed-both-strategies.md)).
 
 ### 편집 매퍼 — `EditKeyMapper`
 

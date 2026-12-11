@@ -181,6 +181,26 @@ nonisolated enum CommandKeyMapper {
         }
     }
 
+    /// `r`의 keyboard 시퀀스 — `[⌦, 문자]`를 count번, 끝에 `←`로 마지막으로 바꾼 글자에 선다.
+    /// 클립보드를 거치지 않는다. 그룹 하나는 길이를 보존해서, 중단돼도 "덜 바꿈"으로 끝난다.
+    /// `nil`은 `char_left` disable이다.
+    static func replaceStrokeGroups(
+        _ character: Character, count: Int, profile: ResolvedProfile = .empty
+    ) -> [[KeyStroke]]? {
+        guard let back = move(.charLeft, profile) else { return nil }
+        let one = [forwardDeleteKey, KeyStroke(typing: character)]
+        return Array(repeating: one, count: count) + [back]
+    }
+
+    /// `r`의 하이브리드 위임분 — 대상 범위는 AX가 선택해 두었으므로 타이핑이 곧 치환이다.
+    /// 한 그룹인 것은 첫 글자가 선택 전체를 지우기 때문이다 — 중간에 끊기면 글자가 사라진다.
+    static func replaceDelegatedStrokes(
+        _ character: Character, count: Int, profile: ResolvedProfile = .empty
+    ) -> [KeyStroke]? {
+        guard let back = move(.charLeft, profile) else { return nil }
+        return Array(repeating: KeyStroke(typing: character), count: count) + back
+    }
+
     /// `o`/`O`의 **위치 접두를 뺀 위임분** — 개행과, `O`의 "새로 생긴 빈 줄로 복귀"다.
     /// 하이브리드(AX 캐럿 접두)와 keyboard 경로가 **같은 함수**를 쓰는 것이 계약이다
     /// (`EditKeyMapper.operatorStrokes`와 같은 자리): `.textField` 게이트와 `new_line` 재정의가
@@ -265,6 +285,7 @@ nonisolated enum CommandKeyMapper {
     }
 
     /// `Return`은 화살표처럼 레이아웃 무관 고정 키코드다.
+    private static let forwardDeleteKey = KeyStroke(kVK_ForwardDelete)
     private static let returnKey = KeyStroke(kVK_Return)
 
     /// 명령 단축키는 ANSI 키코드라 QWERTY 계열을 가정한다

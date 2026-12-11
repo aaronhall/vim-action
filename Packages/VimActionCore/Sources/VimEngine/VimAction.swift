@@ -2,7 +2,15 @@
 /// "어떻게 실행하는가"(AX 호출인지 키 합성인지)는 전략 어댑터의 몫이다.
 public enum VimAction: Hashable, Sendable {
     case move(Motion)
+    /// `t{문자}` — 현재 논리 줄에서 커서 뒤 count번째 대상 문자 **직전**까지 이동한다.
+    /// `Motion`이 아닌 것은 카운트가 반복 출력이 아니라 값이기 때문이다 — 대상이 count개
+    /// 못 미치면 `3t.` 전체가 무효여야 하는데, 반복 출력은 중간까지 움직인다.
+    case moveTill(Character, count: Int)
     case edit(Operator, TextRange)
+    /// `r{문자}` — 커서 위치부터 count글자를 각각 이 문자로 바꾼다. Normal에 남고 커서는
+    /// 마지막으로 바꾼 글자에 놓이며, 클립보드(레지스터)는 건드리지 않는다. 현재 논리 줄에
+    /// count글자가 없으면 명령 전체가 무효다.
+    case replaceCharacter(Character, count: Int)
     /// Visual 선택 세션 시작 — 항상 새 세션이다: 남아 있던 세션 상태가 있어도
     /// 폐기하고 앵커를 현재 캐럿으로 리셋한다. `linewise`(V 진입)면 현재 줄
     /// 전체를 즉시 선택한다. 앵커·실제 범위는 어댑터 상태다.
@@ -55,6 +63,9 @@ public enum VimAction: Hashable, Sendable {
         /// 커서에서 모션을 count회 적용한 지점까지 — 한 편집 단위다 (`d3w`는
         /// move 3회 반복이 아니라 3단어를 한 번에 지우는 범위).
         case motion(Motion, count: Int)
+        /// 커서에서 현재 논리 줄의 count번째 대상 문자 직전까지 — `dt.`. 대상 문자는
+        /// 포함하지 않는다. 탐색은 버퍼를 아는 어댑터 몫이며, 없으면 무효다.
+        case till(Character, count: Int)
         /// 커서가 놓인 텍스트 오브젝트 — `diw`/`daw`.
         case textObject(TextObject)
         /// 현재 줄부터 count줄 — `dd`, `2dd`.

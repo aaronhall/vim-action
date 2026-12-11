@@ -14,10 +14,19 @@ import VimEngine
 nonisolated struct KeyStroke: Equatable, Sendable {
     let keyCode: CGKeyCode
     let flags: CGEventFlags
+    /// 있으면 키가 아니라 **이 문자열을 입력**한다 — 레이아웃과 무관하고 이때 `keyCode`는 의미가 없다.
+    let text: String?
 
     init(_ keyCode: Int, _ flags: CGEventFlags = []) {
         self.keyCode = CGKeyCode(keyCode)
         self.flags = flags
+        self.text = nil
+    }
+
+    init(typing character: Character) {
+        self.keyCode = 0
+        self.flags = []
+        self.text = String(character)
     }
 }
 

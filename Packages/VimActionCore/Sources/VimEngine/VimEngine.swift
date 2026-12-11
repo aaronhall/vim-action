@@ -22,6 +22,10 @@ public struct VimEngine: Sendable {
             case g
             /// `di`/`da` 후 오브젝트 키 대기 (`op != nil` 보장).
             case textObjectScope(VimAction.TextObject.Scope)
+            /// `t`/`dt` 후 대상 문자 대기. `op == nil`이면 이동, 아니면 편집 범위다.
+            case till
+            /// `r` 후 바꿔 넣을 문자 대기 (`op == nil` 보장).
+            case replaceCharacter
         }
     }
 
@@ -139,8 +143,31 @@ public struct VimEngine: Sendable {
                 return complete(op, .textObject(.pair(pair, scope)))
             }
             return .swallow
+        case .till:
+            // 접두 뒤의 키는 매핑이 아니라 **대상 문자**다 — `dti`의 i, `tg`의 g, `t3`의 3.
+            guard let target = Self.targetCharacter(key) else { return .swallow }
+            let count = Self.effectiveCount(current)
+            if let op = current.op {
+                return complete(op, .till(target, count: count))
+            }
+            return .replace([.moveTill(target, count: count)])
+        case .replaceCharacter:
+            // `t`와 같이 다음 키는 문자다. Tab·Enter는 받지 않는다 — 타이핑으로 실행하는데
+            // 단일행 필드에서 Tab은 포커스 이동, Enter는 submit이다.
+            guard let character = Self.targetCharacter(key), character != "\t" else {
+                return .swallow
+            }
+            return .replace([.replaceCharacter(character, count: current.count ?? 1)])
         case nil:
             break
+        }
+
+        // t — g처럼 op 유무와 무관한 접두 extend다 (t. / dt.).
+        if key == .char("t") {
+            var next = current
+            next.prefix = .till
+            pending = next
+            return .swallow
         }
 
         // g — op 유무와 무관하게 같은 prefix extend다 (gg / dgg).
@@ -168,10 +195,7 @@ public struct VimEngine: Sendable {
                 return .swallow
             }
 
-            // 유효 카운트는 두 카운트의 곱 — 2d3w = 6단어. 곱은 개별 카운트의
-            // 1,000 클램프를 우회할 수 있어(1000d1000w ≈ 1e6) 동일 상한으로 다시
-            // 클램프한다 — 소비자가 신뢰하는 카운트 상한을 곱 경로도 지키게 한다.
-            let effectiveCount = min((current.count ?? 1) * (current.opCount ?? 1), Self.maxCount)
+            let effectiveCount = Self.effectiveCount(current)
             // 오퍼레이터 키 반복(dd/cc/yy)은 줄 단위 범위다. 혼합(dc, yd 등)은
             // 문법에 없으므로 아래 invalid로 떨어진다.
             if Self.operatorKeys[key] == op {
@@ -234,6 +258,13 @@ public struct VimEngine: Sendable {
         case .char("A"):
             mode = .insert
             return .replace([.move(.lineEndForAppend)])
+        case .char("r"):
+            // 접두 extend — 카운트(`3r`)는 pending에 실려 완결까지 간다. 오퍼레이터 뒤의
+            // `dr`은 여기 오지 않고 위 op 분기에서 invalid다.
+            var next = current
+            next.prefix = .replaceCharacter
+            pending = next
+            return .swallow
         case .char("x"):
             // 전용 케이스 없이 delete-over-motion 재사용 — 카운트는 반복이 아니라
             // 범위의 count로 담는다 (3x = 3문자를 한 편집 단위로).
@@ -322,8 +353,8 @@ public struct VimEngine: Sendable {
                 return .replace([.extendSelection(.documentStart)])
             }
             return .swallow
-        case .textObjectScope:
-            // Visual에는 진입 경로가 없다 (오퍼레이터 대기가 없으므로) — 방어적 invalid.
+        case .textObjectScope, .till, .replaceCharacter:
+            // Visual에는 진입 경로가 없다 (텍스트 오브젝트·t·r 모두 미지원) — 방어적 invalid.
             return .swallow
         case nil:
             break
@@ -459,6 +490,24 @@ public struct VimEngine: Sendable {
             let digit = c.wholeNumberValue, digit >= 1 || accumulating
         else { return nil }
         return digit
+    }
+
+    /// 유효 카운트는 두 카운트의 곱 — 2d3w = 6단어. 곱은 개별 카운트의 1,000 클램프를
+    /// 우회할 수 있어(1000d1000w ≈ 1e6) 동일 상한으로 다시 클램프한다 — 소비자가
+    /// 신뢰하는 카운트 상한을 곱 경로도 지키게 한다.
+    private static func effectiveCount(_ command: PendingCommand) -> Int {
+        min((command.count ?? 1) * (command.opCount ?? 1), maxCount)
+    }
+
+    /// `t`·`r` 뒤의 키가 가리키는 문자. modifier 조합과 Enter는 문자가 아니다.
+    private static func targetCharacter(_ key: Key) -> Character? {
+        guard key.modifiers.isEmpty else { return nil }
+        switch key.base {
+        case .char(let character): return character
+        case .space: return " "
+        case .tab: return "\t"
+        case .escape, .enter: return nil
+        }
     }
 
     /// 카운트 누적 상한. 무제한이면 Int 오버플로 트랩(시스템 전역 훅 크래시)과

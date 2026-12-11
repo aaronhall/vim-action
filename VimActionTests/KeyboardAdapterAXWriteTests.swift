@@ -110,6 +110,23 @@ private func axSession(
 }
 
 struct KeyboardAdapterAXWriteTests {
+    @Test("r은 대상 글자를 AX로 선택한 뒤 문자 입력 + ←를 게시한다")
+    func replaceSelectsThenTypes() {
+        nonisolated(unsafe) var calls: [AXCall] = []
+        nonisolated(unsafe) var posted: [CGEvent] = []
+        let adapter = makeAXAdapter(
+            axText: focusedText("abcd", caret: 2), onWrite: { calls.append($0) },
+            collecting: { posted.append($0) })
+
+        adapter.execute([.replaceCharacter("z", count: 1)], profile: axProfile, processID: anyPID)
+
+        #expect(calls.map(\.range) == [NSRange(location: 2, length: 1)])
+        let codes = posted.filter { $0.type == .keyDown }.map {
+            $0.getIntegerValueField(.keyboardEventKeycode)
+        }
+        #expect(codes == [0, Int64(kVK_LeftArrow)], "앞 삭제 없이 선택 위에 타이핑한다")
+    }
+
     /// 증명된 모션은 **AX 캐럿 쓰기 1건**이고 합성 이벤트는 하나도 나가지 않는다.
     @Test("strategy: accessibility에서 증명된 모션은 AX 캐럿 쓰기다")
     func provenMotionWritesCaret() {

@@ -166,6 +166,8 @@ description: VimAction 프로젝트의 기술 결정 히스토리 SSOT — 아�
 | 08-30 | Y 어휘 추가 | y$ 축약(Neovim 기본) — D/C와 한 테이블, 3Y는 invalid(register 오염도 오해석), yy 기각 | [20260830_line-end-shorthand-y.md](references/20260830_line-end-shorthand-y.md) |
 | 09-01 | s/S 어휘 추가 | cl/cc 축약 — 동일 출력이라 어댑터 무변경, 카운트는 유효(3s=c3l·3S=3cc로 표현 가능, D/C/Y와 갈림) | [20260901_substitute-shorthand-s-S.md](references/20260901_substitute-shorthand-s-S.md) |
 | 09-02 | Visual S는 charwise도 합성 지원 | visualLine은 c와 동일 출력, charwise는 [switchWise, change] 2액션 합성(V 후 c와 동일) — 액션 간 2ms로 충분함을 Notion 도그푸딩으로 실증, 페이싱 규칙 미추가 | [20260902_visual-substitute-charwise-composed.md](references/20260902_visual-substitute-charwise-composed.md) |
+| 12-07 | `t{문자}` 어휘 추가 | `moveTill`·`TextRange.till` 신설(`Motion` 아님) — 카운트는 값, Normal 전용 | [20261207_till-motion-output-contract.md](references/20261207_till-motion-output-contract.md) |
+| 12-08 | `r{문자}` 어휘 추가 | `replaceCharacter(문자, count:)` — Normal 유지·카운트는 값, Enter·Tab·Visual 제외 | [20261208_replace-character-output-contract.md](references/20261208_replace-character-output-contract.md) |
 
 ### 킬스위치·폭주 방어
 
@@ -214,6 +216,8 @@ description: VimAction 프로젝트의 기술 결정 히스토리 SSOT — 아�
 | 08-06 | 뷰포트 줄 수 클램프만·무페이싱 | `min(max(1,n),200)`(파서 상한 정렬·음수 트랩 가드), half=n/2·full=n−2(Vim 겹침), 스크롤 페이싱 없음 유지 | [20260806_scroll-viewport-clamp-no-pacing.md](references/20260806_scroll-viewport-clamp-no-pacing.md) |
 | 08-06 | 비-QWERTY 역조회 치환 | KeyTranslator가 z/x/c/v 키코드 역조회 캐시, 어댑터가 게시 직전 6/7/8/9 치환(QWERTY는 생략) — layoutBlocked는 역조회 실패 시 최후 방어선 | [20260806_non-qwerty-command-key-reverse-lookup.md](references/20260806_non-qwerty-command-key-reverse-lookup.md) |
 | 08-31 | 편집 그룹도 페이싱 — 단일 청크 한정 | Notion 버스트에서 선택 착지 전 Cmd-C가 블록 전체 복사(`y$` 실측, D/C는 파괴적) — ≤8타 편집 그룹만 5ms 페이싱, 카운트 버스트·하이브리드 위임분은 현행, 20260805 부분 supersede | [20260831_edit-group-stroke-pacing.md](references/20260831_edit-group-stroke-pacing.md) |
+| 12-07 | `t{문자}`는 AX 전용 | keyboard 경로는 미지원 스킵 — 읽기 비례 스트로크 금지 유지 | [20261207_till-motion-ax-only.md](references/20261207_till-motion-ax-only.md) |
+| 12-08 | `r`은 타이핑, 두 전략 지원 | 클립보드 미경유 — keyboard는 `⌦`+입력, AX는 선택+입력, 줄 부족 증명 시 스킵 | [20261208_replace-character-typed-both-strategies.md](references/20261208_replace-character-typed-both-strategies.md) |
 
 ### 실행 계층 — Visual 시퀀스
 
