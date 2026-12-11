@@ -44,7 +44,7 @@ nonisolated struct KeyboardAdapter: Sendable {
     /// `pasteWise`와 같다: 실제 AX를 읽으면 골든 테스트가 실기기 권한과 개발자 머신의
     /// 포커스 상태에 따라 갈린다.
     ///
-    /// 소비자는 `mapping`의 `.edit` 분기·Visual 세션 분기·`.paste` 분기 **세 곳**이다.
+    /// 소비자는 `mapping`의 `.edit`·Visual 세션·`.paste`·`.replaceCharacter` 분기 **네 곳**이다.
     /// 편집은 범위가 캐럿 주변을 묻는 경우(`EditKeyMapper.consultsFocusedText`)에만 읽는
     /// **범위 술어**, Visual은 앵커 상태의 수립·검증 때문에 읽는 **세션 술어**, 붙여넣기는
     /// charwise `p`의 줄 끝 증명(`pasteConsultsFocusedText`)만 읽는다 — 모션·undo는 묻지
@@ -712,6 +712,11 @@ nonisolated struct KeyboardAdapter: Sendable {
             // 대입은 선택이 아니라 필수다 — 사용자가 누르고 있던 키가 새어 들어간다.
             down.flags = stroke.flags
             up.flags = stroke.flags
+            if let text = stroke.text {
+                let units = Array(text.utf16)
+                down.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+                up.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            }
             events.append(down)
             events.append(up)
         }
@@ -730,9 +735,9 @@ nonisolated struct KeyboardAdapter: Sendable {
     /// 경우가 미지원으로 집계되면 심사자가 그 어휘를 미구현으로 읽는다.
     private enum Mapping {
         /// **원자 그룹**의 목록. 청크 경계는 그룹 사이에만 올 수 있다 — 대부분의 액션은
-        /// 그룹 1개(액션 전체)이고, `.paste`만 카운트만큼 갈라져 온다.
+        /// 그룹 1개(액션 전체)이고, `.paste`·`.replaceCharacter`만 카운트만큼 갈라져 온다.
         ///
-        /// `paced`는 **Visual 정확화 그룹·`.paste`·단일 청크 편집 그룹**만 참이다 — 다타
+        /// `paced`는 **Visual 정확화 그룹·`.paste`·단일 청크 편집·치환**만 참이다 — 다타
         /// 그룹의 스트로크 사이에 고정 간격을 둔다 (Notion 실측: 0간격 버스트는 재앵커의
         /// Shift 확장도, 붙여넣기 접두의 화살표도 소화하지 못했고, 선택이 착지하기 전의
         /// `Cmd-C`는 블록 전체 복사가 됐다. 이벤트당 5ms에서는 완전 정상 — 간격 문제로
@@ -859,7 +864,7 @@ nonisolated struct KeyboardAdapter: Sendable {
     ///
     /// `static`이 아닌 이유는 `.paste`가 주입된 클립보드 읽기를 쓰기 때문이다.
     ///
-    /// `text`를 읽는 것은 아래 `.edit` 분기·Visual 세션 분기·`.paste` 분기 **세 곳**이다 —
+    /// `text`를 읽는 것은 아래 `.edit`·Visual 세션·`.paste`·`.replaceCharacter` 분기 **네 곳**이다 —
     /// 묻지 않으면 AX 왕복도 없다(lazy). `viewport`는 `.scroll` 분기만 읽는다 — 별개
     /// 프리미티브라 `text`와 리더도 수명(execute당 1회)도 다르다.
     private func mapping(
@@ -954,6 +959,26 @@ nonisolated struct KeyboardAdapter: Sendable {
             }
             return Self.classify(MotionKeyMapper.keyStrokes(for: motion, profile: profile)) {
                 MotionKeyMapper.keyStrokes(for: motion, profile: .empty)
+            }
+
+        case .moveTill(let character, let count):
+            // AX 전용 — 대상 문자까지의 스트로크 수는 읽기에서 나와야 해 keyboard 경로의
+            // 불변식("읽기는 분기의 근거")과 양립하지 않는다. 위임 낙하 없이 미지원이다.
+            guard Self.usesAXWrite(action, family: family, strategy: strategy, profile: profile)
+            else { return .unsupported }
+            guard let focused = axText.value() else { return .axUnavailable }
+            switch FocusedTextOffsets.tillTarget(character, count: count, in: focused) {
+            case .caret(let offset):
+                return .ax(NSRange(location: offset, length: 0), visual: .unchanged)
+            case .invalid:
+                #if DEBUG
+                Logger.eventTap.debug(
+                    "AX 모션 스킵 — 오프셋이 Vim 무효를 증명했다: \(String(describing: action), privacy: .public)"
+                )
+                #endif
+                return .skipped
+            case .unproven:
+                return .unsupported
             }
 
         case .edit(let op, let range):
@@ -1074,6 +1099,45 @@ nonisolated struct KeyboardAdapter: Sendable {
             // 매핑과 게시 사이에 있어 실제 게시 뒤에 부른다 (`recordEditWise` doc).
             if case .groups = result { recordEditWise(for: action) }
             return result
+
+        case .replaceCharacter(let character, let count):
+            // 두 경로 모두 읽기가 "줄에 count글자가 없다"를 증명하면 스킵한다 — 그대로 내면
+            // 개행을 지워 줄이 병합된다. 읽기는 분기의 근거일 뿐이고 스트로크 수는 count에서
+            // 나오므로 keyboard 경로도 지원한다 (`t`와 갈리는 지점).
+            let usesAX = Self.usesAXWrite(
+                action, family: family, strategy: strategy, profile: profile)
+            var focused: FocusedText?
+            if usesAX {
+                guard let read = axText.value() else { return .axUnavailable }
+                focused = read
+            } else {
+                focused = text.value()
+            }
+            switch focused.map({ FocusedTextOffsets.replaceSpan(count: count, in: $0) })
+                ?? .unproven
+            {
+            case .invalid:
+                #if DEBUG
+                Logger.eventTap.debug(
+                    "치환 스킵 — 읽기가 Vim 무효를 증명했다: \(String(describing: action), privacy: .public)"
+                )
+                #endif
+                return .skipped
+            case .range(let span) where usesAX:
+                guard let strokes = CommandKeyMapper.replaceDelegatedStrokes(
+                    character, count: count, profile: profile)
+                else { return .disabledByProfile }
+                return .hybrid(
+                    span, [strokes], paced: Self.editGroupPaced(strokeCount: strokes.count))
+            case .range, .unproven:
+                break
+            }
+            guard let groups = CommandKeyMapper.replaceStrokeGroups(
+                character, count: count, profile: profile)
+            else { return .disabledByProfile }
+            return .groups(
+                groups,
+                paced: Self.editGroupPaced(strokeCount: groups.reduce(0) { $0 + $1.count }))
 
         case .beginSelection, .extendSelection, .switchSelectionWise, .clearSelection:
             // **읽기의 두 번째 소비 지점**이다 (M5 PR-C1). 편집의 범위 술어와 달리 Visual은
@@ -1571,6 +1635,8 @@ nonisolated struct KeyboardAdapter: Sendable {
         case .move(let motion):
             guard motion != .lineUp, motion != .lineDown else { return false }
             return profile.motionOverrides[motion] == nil
+        case .moveTill, .replaceCharacter:
+            return true
         case .edit(let op, let range):
             return namedMotions(of: range, for: op).allSatisfy {
                 profile.motionOverrides[$0] == nil
@@ -1680,7 +1746,7 @@ nonisolated struct KeyboardAdapter: Sendable {
         switch range {
         case .line, .linewiseMotion:
             return op == .change ? .charwise : .linewise
-        case .motion, .textObject:
+        case .motion, .textObject, .till:
             return .charwise
         default:
             return nil

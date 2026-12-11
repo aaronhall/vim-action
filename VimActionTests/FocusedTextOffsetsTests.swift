@@ -179,6 +179,9 @@ private let blankLine = "a\n\nb"
 private let ragged = "abcdef\nxy\nghijkl"
 
 let spanFixtures: [SpanFixture] = [
+    // MARK: .till (`dt`) — 대상 문자는 남는다
+    span("dt. — 구두점 직전까지", focusedText(words, caret: 0), .delete, .till(".", count: 1), range(0, 3)),
+    span("dt. — 줄에 대상이 없으면 무효", focusedText(words, caret: 4), .delete, .till(".", count: 1), .invalid),
     // MARK: .motion — charRight (`x`·`dl`)
     span("x — 줄 한가운데", focusedText(words, caret: 4), .delete, .motion(.charRight, count: 1), range(4, 1)),
     // 엣지 1 — 줄 끝에서는 Vim 커서가 마지막 글자 위라 그 글자를 지운다(방향 반전).
@@ -899,6 +902,7 @@ struct FocusedTextOffsetsTests {
             operators.insert(fixture.op)
             switch fixture.range {
             case .motion: kinds.insert("motion")
+            case .till: kinds.insert("till")
             case .line: kinds.insert("line")
             case .linewiseMotion(let motion, _):
                 kinds.insert("linewiseMotion")
@@ -907,7 +911,7 @@ struct FocusedTextOffsetsTests {
             case .selection: kinds.insert("selection")
             }
         }
-        #expect(kinds == ["motion", "line", "linewiseMotion", "textObject", "selection"])
+        #expect(kinds == ["motion", "till", "line", "linewiseMotion", "textObject", "selection"])
         #expect(linewiseMotions == [.lineUp, .lineDown, .documentStart, .documentEnd])
         #expect(operators == [.delete, .change, .yank])
     }
@@ -1128,5 +1132,87 @@ struct FocusedTextOffsetsTests {
         #expect(
             FocusedTextOffsets.caretTarget(
                 for: .wordEndForward, in: focusedText(document, caret: 0)) == .caret(2))
+    }
+}
+
+/// `t{문자}` — `"a.bc.d\ne."`: a0 .1 b2 c3 .4 d5 \n6 e7 .8, 문서 끝 9.
+struct FocusedTextOffsetsTillTests {
+    private let text = "a.bc.d\ne."
+
+    @Test func deletesUpToButNotIncludingTarget() {
+        let span = FocusedTextOffsets.editSpan(
+            for: .delete, range: .till(".", count: 1), in: focusedText(text, caret: 2))
+        #expect(span == .range(NSRange(location: 2, length: 2)))
+    }
+
+    @Test func countPicksNthOccurrence() {
+        let span = FocusedTextOffsets.editSpan(
+            for: .delete, range: .till(".", count: 2), in: focusedText(text, caret: 0))
+        #expect(span == .range(NSRange(location: 0, length: 4)))
+    }
+
+    /// 커서가 대상 문자 위면 그 문자는 건너뛰고 다음 것을 찾는다.
+    @Test func skipsTargetUnderCaret() {
+        let target = FocusedTextOffsets.tillTarget(".", count: 1, in: focusedText(text, caret: 1))
+        #expect(target == .caret(4))
+    }
+
+    /// 다음 줄의 대상은 보지 않는다. 줄 끝·문서 끝·개수 부족도 무효다.
+    @Test(arguments: [(4, 1), (6, 1), (9, 1), (0, 3)])
+    func missingTargetOnLineIsInvalid(caret: Int, count: Int) {
+        let span = FocusedTextOffsets.editSpan(
+            for: .delete, range: .till(".", count: count), in: focusedText(text, caret: caret))
+        #expect(span == .invalid)
+    }
+
+    /// 다음 문자가 대상이면 캐럿은 한 칸 가서 그 앞에 서고, 편집은 커서 문자 하나다.
+    @Test func adjacentTarget() {
+        let caret = focusedText(text, caret: 0)
+        #expect(FocusedTextOffsets.tillTarget(".", count: 1, in: caret) == .caret(1))
+        #expect(
+            FocusedTextOffsets.editSpan(for: .delete, range: .till(".", count: 1), in: caret)
+                == .range(NSRange(location: 0, length: 1)))
+    }
+
+    /// 창이 문서 끝에 못 닿으면 "없다"를 증명하지 못한다.
+    @Test func truncatedWindowIsUnproven() {
+        let cut = FocusedText(
+            selection: NSRange(location: 0, length: 0), characterCount: 100,
+            window: "abc", windowRange: NSRange(location: 0, length: 3))
+        #expect(FocusedTextOffsets.tillTarget(".", count: 1, in: cut) == .unproven)
+    }
+}
+
+/// `r{문자}` — `"abcd\nef"`: a0 b1 c2 d3 \n4 e5 f6, 문서 끝 7.
+struct FocusedTextOffsetsReplaceTests {
+    private let text = "abcd\nef"
+
+    @Test func coversCharacterUnderCaret() {
+        let span = FocusedTextOffsets.replaceSpan(count: 1, in: focusedText(text, caret: 2))
+        #expect(span == .range(NSRange(location: 2, length: 1)))
+    }
+
+    @Test func countReachesLineEndExactly() {
+        let span = FocusedTextOffsets.replaceSpan(count: 2, in: focusedText(text, caret: 2))
+        #expect(span == .range(NSRange(location: 2, length: 2)))
+    }
+
+    /// 줄 끝·문서 끝·개수 부족은 클램프 없이 무효다.
+    @Test(arguments: [(4, 1), (7, 1), (2, 3), (5, 3)])
+    func tooFewCharactersOnLineIsInvalid(caret: Int, count: Int) {
+        let span = FocusedTextOffsets.replaceSpan(count: count, in: focusedText(text, caret: caret))
+        #expect(span == .invalid)
+    }
+
+    @Test func emojiIsOneCharacter() {
+        let span = FocusedTextOffsets.replaceSpan(count: 1, in: focusedText("a👍b", caret: 1))
+        #expect(span == .range(NSRange(location: 1, length: 2)))
+    }
+
+    @Test func truncatedWindowIsUnproven() {
+        let cut = FocusedText(
+            selection: NSRange(location: 0, length: 0), characterCount: 100,
+            window: "abc", windowRange: NSRange(location: 0, length: 3))
+        #expect(FocusedTextOffsets.replaceSpan(count: 4, in: cut) == .unproven)
     }
 }

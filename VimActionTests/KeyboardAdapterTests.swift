@@ -5,6 +5,7 @@
 
 import Carbon.HIToolbox
 import CoreGraphics
+import Foundation
 import Testing
 import VimActionConfig
 import VimEngine
@@ -1922,5 +1923,53 @@ struct KeyboardAdapterVisualAnchorTests {
         #expect(tracker.current != nil, "읽기 실패는 폐기 트리거가 아니다")
         #expect(tracker.current?.focusLineDistance == nil)
         #expect(tracker.current?.anchor == 3, "앵커(줄 시작)는 그대로다 — 좁힌 것은 거리뿐")
+    }
+}
+
+/// 게시된 keyDown의 입력 문자열.
+private func typedString(of event: CGEvent) -> String {
+    var length = 0
+    var units = [UniChar](repeating: 0, count: 4)
+    event.keyboardGetUnicodeString(
+        maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
+    return String(utf16CodeUnits: units, count: length)
+}
+
+struct KeyboardAdapterReplaceTests {
+    @Test("r은 앞 삭제 → 문자 입력 → 왼쪽이고, 모든 이벤트에 마커가 있다")
+    func replaceTypesOverCharacter() {
+        nonisolated(unsafe) var posted: [CGEvent] = []
+        let adapter = makeAdapter(collecting: { posted.append($0) })
+
+        adapter.execute([.replaceCharacter("z", count: 1)])
+
+        let downs = posted.filter { $0.type == .keyDown }
+        #expect(downs.count == 3)
+        #expect(downs.first?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_ForwardDelete))
+        #expect(downs.dropFirst().first.map(typedString(of:)) == "z")
+        #expect(downs.last?.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_LeftArrow))
+        #expect(posted.allSatisfy(SyntheticEventMarker.isMarked))
+    }
+
+    @Test("줄에 글자가 모자란 것이 읽히면 아무것도 게시하지 않는다")
+    func provenShortLinePostsNothing() {
+        nonisolated(unsafe) var posted: [CGEvent] = []
+        let adapter = makeAdapter(
+            reader: FocusedTextReader { _ in focusedText("abc\ndef", caret: 3) },
+            collecting: { posted.append($0) })
+
+        adapter.execute([.replaceCharacter("z", count: 1)], processID: 99_999)
+
+        #expect(posted.isEmpty)
+    }
+
+    @Test("비텍스트 요소에서는 걸러진다")
+    func nonTextFiltersReplace() {
+        nonisolated(unsafe) var posted: [CGEvent] = []
+        let adapter = makeAdapter(collecting: { posted.append($0) })
+
+        adapter.execute([.replaceCharacter("z", count: 1)], family: .nonText)
+
+        #expect(posted.isEmpty)
     }
 }

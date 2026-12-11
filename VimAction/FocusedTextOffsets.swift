@@ -145,6 +145,18 @@ nonisolated enum FocusedTextOffsets {
         }
     }
 
+    /// `t{문자}` 이동의 목표 — 대상 문자 바로 앞 캐럿이다.
+    static func tillTarget(_ character: Character, count: Int, in text: FocusedText) -> Target {
+        guard text.selection.length == 0, let window = Window(text) else { return .unproven }
+        return window.result(window.till(character, count))
+    }
+
+    /// `r`이 바꿀 범위 — 캐럿부터 count글자. 논리 줄에 그만큼 없으면 `.invalid`다.
+    static func replaceSpan(count: Int, in text: FocusedText) -> Span {
+        guard text.selection.length == 0, let window = Window(text) else { return .unproven }
+        return window.replaceSpan(count)
+    }
+
     /// 절대 오프셋 목표를 3상태로 접는다 — **목표 == 현재 캐럿이면 `.invalid`** 다.
     /// no-op을 굳이 AX로 왕복시킬 이유가 없고, 화면 결과가 정직한 스킵과 같다.
     private static func moved(from caret: Int, to target: Int) -> Target {
@@ -175,6 +187,9 @@ nonisolated enum FocusedTextOffsets {
                 return count == 1 ? window.changeWordSpan() : window.motionSpan(.wordEndForward, count)
             }
             return window.motionSpan(motion, count)
+
+        case .till(let character, let count):
+            return window.tillSpan(character, count)
 
         case .line(let count):
             // `dd`의 모션 성분은 "아래 count−1줄"이다 — count 1은 모션이 없어 항상 유효하다.
@@ -551,6 +566,41 @@ nonisolated enum FocusedTextOffsets {
             case .documentEnd: return reachesDocumentEnd ? .index(count) : .unproven
             case .lineUp, .lineDown: return .unproven
             }
+        }
+
+        // MARK: 문자 찾기
+
+        /// `t` — 커서가 놓인 문자 **다음부터** 현재 논리 줄에서 count번째 대상 문자를 찾아 그
+        /// 앞 인덱스를 낸다. 줄은 넘지 않고, 개수가 모자라면 클램프 없이 무효다(Vim과 같다).
+        func till(_ target: Character, _ occurrences: Int) -> Step {
+            guard caret < count else { return reachesDocumentEnd ? .invalid : .unproven }
+            guard !isTerminator(at: caret) else { return .invalid }
+            var remaining = max(occurrences, 1)
+            for index in (caret + 1)..<count {
+                if isTerminator(at: index) { return .invalid }
+                guard characters[index] == target else { continue }
+                remaining -= 1
+                if remaining == 0 { return .index(index) }
+            }
+            // 창이 문서 끝에 닿지 않았으면 대상이 창 밖에 있을 수 있다.
+            return reachesDocumentEnd ? .invalid : .unproven
+        }
+
+        /// `dt` — 커서부터 대상 문자 직전까지.
+        func tillSpan(_ target: Character, _ occurrences: Int) -> Span {
+            switch till(target, occurrences) {
+            case .invalid: return .invalid
+            case .unproven: return .unproven
+            case .index(let index): return Self.span(from: offsets[caret], to: offsets[index])
+            }
+        }
+
+        /// `r` — 커서 문자부터 count글자. `x`와 달리 클램프하지 않는다(Vim과 같다).
+        func replaceSpan(_ length: Int) -> Span {
+            let end = caret + length
+            for index in caret..<min(end, count) where isTerminator(at: index) { return .invalid }
+            guard end <= count else { return reachesDocumentEnd ? .invalid : .unproven }
+            return Self.span(from: offsets[caret], to: offsets[end])
         }
 
         // MARK: 편집 범위

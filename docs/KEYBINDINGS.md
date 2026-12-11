@@ -43,13 +43,15 @@ Motions move the cursor. Every motion accepts a `[count]` prefix (`3w` = three w
 | `w` / `b` / `e` | Word forward / back / to word end | ✅ | |
 | `0` / `^` / `$` | Line start / first non-blank / line end | ✅ | A `0` typed after count digits is part of the count (`10j`) |
 | `gg` / `G` | Document start / end | ✅ | Counts are ignored — `3gg` does **not** jump to line 3 |
-| `f` `F` `t` `T` | Find character in line | ❌ | Not in the v1 vocabulary or the backlog |
+| `t{char}` | Up to just before `{char}` on the current line | 🚧 | Works only where VimAction edits through the Accessibility API; does nothing in apps on key synthesis (browsers, Notion, …). `3t.` targets the third `.` |
+| `f` `F` `T` | Find character in line | ❌ | Not in the v1 vocabulary or the backlog |
 
 ### Actions
 
 | Key | Action | Status | Notes |
 |-----|--------|:------:|-------|
 | `x` | Delete character(s) under cursor | ✅ | `3x` deletes 3 characters as one edit |
+| `r{char}` | Replace the character under the cursor | ✅ | Stays in Normal mode and leaves the clipboard alone. `3rz` replaces 3 characters, or nothing if the line has fewer. In apps whose text can't be read, `r` at the end of a line joins it with the next. The character is typed, so an app's auto-pairing or autocorrect may react to it. `Enter` and `Tab` are not accepted; not available in Visual mode |
 | `s` / `S` | Substitute character(s) / line(s) | ✅ | Shorthand for `cl` / `cc`; both finish in Insert mode. Counts are valid — `3s` substitutes 3 characters, `3S` 3 lines |
 | `D` / `C` / `Y` | Delete / change / yank to end of line | ✅ | Shorthand for `d$` / `c$` / `y$`; `C` finishes in Insert mode. A count (`3D`, `3C`, `3Y`) is invalid — Vim's multi-line meaning is not supported. `Y` follows Neovim (`y$`), not Vim's `yy` |
 | `p` / `P` | Paste after / before | ✅ | Uses the system clipboard; `3p` pastes 3 copies as one edit |
@@ -88,6 +90,7 @@ Each cell answers: can this operator take this target?
 |---|:---:|:---:|:---:|
 | `w` `b` `e` (word motions) | ✅ | ✅ | ✅ |
 | `h` `l` `0` `^` `$` (character motions) | ✅ | ✅ | ✅ |
+| `t{char}` (up to a character) — see [Motions](#motions) | 🚧 | 🚧 | 🚧 |
 | `j` `k` (whole lines, relative) | ✅ | ✅ | ✅ |
 | `gg` `G` (whole lines, to document start/end) | ✅ | ✅ | ✅ |
 | Doubled key `dd` `cc` `yy` (whole lines) | ✅ | ✅ | ✅ |
@@ -122,7 +125,7 @@ Enter with `v` (character-wise) or `V` (line-wise) from Normal mode. Motions ext
 
 | Key | Action | Status | Notes |
 |-----|--------|:------:|-------|
-| *(any motion)* | Extend selection | ✅ | Same motion set and counts as Normal mode |
+| *(any motion)* | Extend selection | ✅ | Same motion set and counts as Normal mode, except `t` |
 | `v` / `V` | Switch char ↔ line, or exit if already in that kind | ✅ | The selection anchor is kept when switching |
 | `d` / `x` | Delete selection → Normal | ✅ | |
 | `c` | Change selection → Insert | ✅ | |
@@ -148,5 +151,5 @@ Explicitly out of scope (deliberate decisions, not oversights):
 
 - **Ex commands** (`:w`, `:q`, `:%s/…/…`) — VimAction is a modal layer over existing apps, not a text editor.
 - **Buffers, split windows, `.vimrc` parsing** — same reason: VimAction is not a full Vim emulator.
-- **`f` / `F` / `t` / `T`** — not part of the curated vocabulary.
+- **`f` / `F` / `T`** — not part of the curated vocabulary.
 - **`jk` escape mapping** — explored and deferred indefinitely.

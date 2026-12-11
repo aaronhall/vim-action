@@ -72,8 +72,9 @@ A taste of what works today:
 | Keys | What they do |
 |------|--------------|
 | `h j k l` · `w b e` · `0 ^ $` · `gg G` | Motions — all accept counts (`3w`) |
+| `t{char}` | Up to a character on the line — `t.`, `dt.` (apps edited through Accessibility only) |
 | `i a I A o O` | Enter Insert mode |
-| `x` · `s` `S` · `D` `C` `Y` · `p P` · `u` · `Ctrl-r` | Delete, substitute, change, yank, paste, undo, redo |
+| `x` · `r{char}` · `s` `S` · `D` `C` `Y` · `p P` · `u` · `Ctrl-r` | Delete, replace, substitute, change, yank, paste, undo, redo |
 | `d` `c` `y` + motion / text object | Operators — `dw`, `3dd`, `diw`, `ci"`, `dG`, … |
 | `v` / `V` | Visual / Visual Line selection |
 | `Ctrl-d` `Ctrl-u` / `Ctrl-f` `Ctrl-b` | Scroll half / full page |
