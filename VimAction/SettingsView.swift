@@ -125,11 +125,13 @@ private struct GeneralTab: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
-            Section("Updates") {
-                UpdaterSettingsToggle(updater: appState.updater)
-                Text("VimAction periodically checks GitHub for new versions and always asks before installing.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            if let updater = appState.updater {
+                Section("Updates") {
+                    UpdaterSettingsToggle(updater: updater)
+                    Text("VimAction periodically checks GitHub for new versions and always asks before installing.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             if appState.permissionMonitor.isTrusted { permissionSection }
             Section {
@@ -326,7 +328,7 @@ private struct AppsTab: View {
 
 /// 버전 + 업데이트 확인 + 외부 링크.
 private struct AboutTab: View {
-    let updater: SPUUpdater
+    let updater: SPUUpdater?
 
     /// 번들 Info.plist의 실제 버전(`CFBundleShortVersionString` = MARKETING_VERSION). 하드코딩 드리프트 방지.
     private var appVersion: String {
@@ -337,7 +339,9 @@ private struct AboutTab: View {
         Form {
             Section("VimAction") {
                 LabeledContent("Version", value: appVersion)
-                CheckForUpdatesView(updater: updater)
+                if let updater {
+                    CheckForUpdatesView(updater: updater)
+                }
             }
             Section("Links") {
                 Link("GitHub Repository", destination: AboutLinks.repository)

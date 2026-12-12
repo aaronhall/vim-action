@@ -40,14 +40,15 @@ final class AppState {
     /// 로그인 시 자동 시작 토글의 소유자. 상태를 저장하지 않고 시스템 등록 상태를 그대로
     /// 비추므로, 배선은 생성과 창 열림 훅의 `refresh()`가 전부다 (bootstrap에 할 일 없음).
     let launchAtLogin = LaunchAtLoginController()
-    /// Sparkle 자동 업데이트. 생성만 하고 시동하지 않는다(`startingUpdater: false`) —
-    /// 시동은 bootstrap(XCTest 가드 뒤)에서만. 테스트·프리뷰가 업데이트 확인 스케줄러를
-    /// 돌리거나 네트워크로 appcast를 조회하면 안 된다 (init은 IO 없음 관례와 동일).
-    private let updaterController = SPUStandardUpdaterController(
-        startingUpdater: false, updaterDelegate: nil, userDriverDelegate: nil)
+    /// Sparkle 자동 업데이트의 소유자. 생성만 하고 시동하지 않는다 — 시동은 bootstrap(XCTest
+    /// 가드 뒤)에서만. 테스트·프리뷰가 업데이트 확인 스케줄러를 돌리거나 네트워크로 appcast를
+    /// 조회하면 안 된다 (init은 IO 없음 관례와 동일). 이 빌드에서 업데이트를 켤지는 `AppUpdater`
+    /// 의 스위치 하나가 정한다.
+    private let appUpdater = AppUpdater()
 
     /// 메뉴바·설정 UI가 쓰는 업데이트 핸들 — 수동 확인 트리거와 자동 확인 설정의 진입점.
-    var updater: SPUUpdater { updaterController.updater }
+    /// `nil`이면 업데이트가 꺼진 빌드이므로 업데이트 UI를 그리지 않는다.
+    var updater: SPUUpdater? { appUpdater.updater }
 
     /// 디스플레이 재구성 구독 (⑤). 앱과 생명주기가 같아 해제 경로는 없지만, 토큰을 버리면
     /// 알림 센터가 죽은 옵저버를 들고 남는다.
@@ -137,8 +138,10 @@ final class AppState {
         // ③ 사다리 변화 — 아래 재무장 루프가 유일한 트리거다.
         trackIndicatorLadder()
         // 업데이트 확인 시동 — 입력 파이프라인과 무관한 부수 기능이라 핵심(설정·탭) 뒤에 온다.
-        // Info.plist의 SUFeedURL·SUPublicEDKey를 읽고, 자동 확인이 동의된 상태면 스케줄러가 돈다.
-        updaterController.startUpdater()
+        // 켜진 빌드에서만 시동한다: Info.plist의 SUFeedURL·SUPublicEDKey를 읽고, 자동 확인이
+        // 동의된 상태면 스케줄러가 돈다. 이 포크는 아직 자체 빌드를 내지 않아 꺼져 있다 —
+        // 켜기 전 할 일은 aaronhall/vim-action#2의 "To do when the fork ships its own builds".
+        appUpdater.startIfEnabled()
         needsOnboardingPresentation = shouldPresentOnboarding(
             isTrusted: permissionMonitor.isTrusted, defaults: .standard)
     }
