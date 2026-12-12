@@ -50,9 +50,11 @@ struct AppUpdaterTests {
         #expect(AppUpdater().updater == nil)
     }
 
-    /// Pins the wiring the tests above can't see: `AppState` must get its updater handle from
-    /// `AppUpdater`, so a raw Sparkle controller added there later fails here. `AppState.init`
-    /// does no IO, and under XCTest its event tap, gate and prober are inert.
+    /// Pins where `AppState.updater` comes from: `AppUpdater` with the fork default, so the
+    /// handle is nil. A raw Sparkle controller wired to `AppState.updater` fails here. It can't
+    /// see a separate controller that `AppState` builds and starts for itself: `bootstrap()`
+    /// returns early under XCTest, so nothing here observes it. `AppState.init` does no IO, and
+    /// under XCTest its event tap, gate and prober are inert.
     @Test("The app state exposes no updater handle with the fork's default")
     func appStateExposesNoUpdaterByDefault() {
         #expect(AppState().updater == nil)
@@ -66,8 +68,11 @@ struct AppUpdaterTests {
     /// The test host is the VimAction app, so `Bundle.main` is the built app's merged Info.plist.
     @Test("The built app's Info.plist has neither SUFeedURL nor SUPublicEDKey")
     func infoPlistHasNoSparkleFeedOrKey() {
-        // Guard against reading the wrong bundle: the app's own keys must be there.
-        #expect(Bundle.main.object(forInfoDictionaryKey: "CFBundleIdentifier") != nil)
+        // Guard against reading the wrong bundle: every bundle has a CFBundleIdentifier, but only
+        // this app's built plist has LSUIElement (INFOPLIST_KEY_LSUIElement = YES). Without it
+        // the two nil checks below could pass against some other bundle without testing anything.
+        // Not the bundle ID: the fork renames it.
+        #expect(Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool == true)
 
         #expect(Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil)
         #expect(Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") == nil)
