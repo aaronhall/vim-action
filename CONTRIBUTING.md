@@ -4,7 +4,7 @@ VimAction is a fork of [vim-action](https://github.com/pilyang/vim-action) by Ja
 
 ## The short version
 
-- **Bug reports and feature requests are the most valuable contribution.** Please open an [issue](https://github.com/aaronhall/vim-action/issues/new/choose) — the templates ask for exactly what makes a report actionable.
+- **Bug reports and feature requests are the most valuable contribution.** Please open an [issue](https://github.com/aaronhall/vim-action/issues/new).
 - **Pull requests are welcome.** When the direction is unclear, an issue or a draft PR costs far less than a finished implementation that has to be thrown away.
 
 ## Development setup
@@ -51,7 +51,7 @@ VimAction intercepts every keystroke system-wide, so small changes have an outsi
 
 ## Proposing a change
 
-**Reporting a bug or requesting a feature:** open an [issue](https://github.com/aaronhall/vim-action/issues/new/choose) with the template that matches — a Vim behavior bug or request, or an app bug or request.
+**Reporting a bug or requesting a feature:** open an [issue](https://github.com/aaronhall/vim-action/issues/new). For a Vim behavior bug, say which app you were typing in, the keys you pressed, and what happened versus what you expected.
 
 **Sending a pull request:**
 
