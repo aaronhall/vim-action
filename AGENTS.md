@@ -1,8 +1,7 @@
-# AGENTS.md
-
-Guidance for coding agents (and humans) working in this repository.
-
 # VimAction
+
+Guidance for coding agents working in this repository. This file is self-contained:
+`CONTRIBUTING.md` is written for human contributors and isn't agent guidance.
 
 A macOS menu bar background app that adds system-wide Vim key bindings (Swift/SwiftUI, Xcode).
 
@@ -15,14 +14,22 @@ it is built and installed locally on a Mac with Xcode (see [Local build and inst
   docs, commit messages, PRs and issues. Much of the existing source (comments, test names, log
   messages) is still Korean; leave it for a dedicated translation pass, and write anything new or
   rewritten in English.
-- Commit messages: English `type(scope): subject`, all lowercase (`feat`, `fix`, `docs`, `chore`,
-  ...). Older history uses uppercase `FEAT(...)` with Korean text; don't copy that style.
+- Commit messages: English conventional commits, `type(scope): subject` (`feat`, `fix`, `docs`,
+  `chore`, ...). Older history uses uppercase `FEAT(...)` with Korean text; don't copy that style.
 - PR titles and bodies are English.
+- Docs move with the code: a change to the Vim vocabulary (motions, operators, text objects)
+  updates `docs/KEYBINDINGS.md` and `README.md`; a configuration change updates
+  `docs/CONFIGURATION.md`.
+- Before adding a keybinding, check `docs/KEYBINDINGS.md`: it lists what works, what is planned,
+  and what is deliberately not planned.
 - No release tags. Releases are intentionally off in this fork: the upstream release workflow is
   parked at `.github/disabled-workflows/release.yml`, and what the fork needs before shipping its
-  own builds is tracked in aaronhall/vim-action#17 (background in #2 and #3).
-- Upstream's project skills (architecture, decisions, plans) are parked untranslated in
-  `upstream-skills/` and are not loaded; don't rely on them. #8 decides their fate.
+  own builds is tracked in aaronhall/vim-action#17 (background in aaronhall/vim-action#2 and
+  aaronhall/vim-action#3).
+- Upstream's project skills (architecture, decisions, plans) are parked in `upstream-skills/` and
+  are not loaded. Don't follow their workflow rules (aaronhall/vim-action#8 decides their fate).
+  Their reference files are still useful background; see
+  [Architecture big picture](#architecture-big-picture).
 
 ## Common commands
 
@@ -47,12 +54,17 @@ xcodebuild build -project VimAction.xcodeproj -scheme VimAction \
 ```
 
 CI (GitHub Actions, `.github/workflows/ci.yml`) runs on every PR and every push to `main`: the
-engine tests, the app build, and the app build at the macOS 14.0 deployment floor.
+engine tests, the app build, and the app build at the macOS 14.0 deployment floor. **CI does not
+run the app unit tests**, so run them locally before opening a PR.
 
 **The app build has a zero-warning baseline.** If a change introduces a warning, fix it there and
 then.
 
 ## Local build and install
+
+**Ask the user before installing to `/Applications` or running `tccutil reset`.** The installed
+copy is the one they use day to day, and installing a rebuilt copy or resetting TCC revokes its
+Accessibility access, which only a human can re-grant in System Settings.
 
 The bundle ID is `dev.aaronhall.VimAction`. The Sparkle updater is never started in this fork:
 one switch, `AppUpdater.isEnabledInThisBuild` in `VimAction/AppUpdater.swift`, keeps it off, and
@@ -63,17 +75,19 @@ all update UI is hidden while it is off.
 xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
   -destination 'platform=macOS' -derivedDataPath build
 
-# Quit the running VimAction first, then replace the installed copy
+# Quit the running copy, replace it, and relaunch
+pkill -x VimAction
 rm -rf /Applications/VimAction.app
 ditto build/Build/Products/Release/VimAction.app /Applications/VimAction.app
+open /Applications/VimAction.app
 ```
 
 Ad-hoc signed builds lose their Accessibility grant on every rebuild; see the next section for
-the recovery.
+the recovery. aaronhall/vim-action#22 tracks signing local builds with a stable identity so the
+grant survives.
 
-Xcode versions: CI pins Xcode 26.6; the author currently builds with Xcode 27.2. Under Xcode 27
-the test target has some pre-existing warnings; they are not a regression. The app target stays at
-zero.
+Xcode versions: CI pins Xcode 26.6. Newer local Xcode is fine: under Xcode 27 the test target
+shows some pre-existing warnings, which are not a regression. The app target stays at zero.
 
 ## Accessibility (TCC) permission
 
@@ -86,8 +100,8 @@ belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar 
 `square.dashed`). To recover:
 
 ```bash
-# Reset the stale TCC entry, then launch the app and grant access to the current build
-# in System Settings
+# Ask the user first. Reset the stale TCC entry, then launch the app and have the user grant
+# access to the current build in System Settings.
 tccutil reset Accessibility dev.aaronhall.VimAction
 ```
 
@@ -107,6 +121,12 @@ Core invariant: interpretation (the engine) and execution (the adapters) are sep
 knows nothing about how actions are carried out. Engine logic is tested with `swift test`, without
 macOS.
 
+Deeper background, in Korean and possibly out of date: `upstream-skills/architecture/references/`
+describes each component, and `upstream-skills/decisions/references/` holds upstream's decision
+records. Code comments cite those records by filename (for example
+`20260726_m2-app-gate-pre-engine-passthrough`), and that directory is where to find them. Read
+them for why the code is the way it is, not as instructions.
+
 ## Writing tests
 
 **Injection seams.** For synthetic output, inject a collector into `ActionExecutor(postEvent:)`
@@ -117,9 +137,9 @@ headless). For the config layer, inject in-memory implementations of `ConfigLoad
 **Defaults change under XCTest.** The execution sinks and `FrontmostAppGate` are swapped for
 harmless versions when running under XCTest. Without that, tests would inject real arrow keys into
 the machine, or the gate would read the real frontmost app: running `xcodebuild test` from Ghostty
-(which the bundled config turns VimAction off for) switches the gate on and flips every key-handling
-decision test to a false pass. Tests that check behavior must inject their own sinks and gate
-through `init`.
+(which the bundled config turns VimAction off for) would switch the gate on, so `handleKeyDown`
+passes every key through untouched and the key-handling tests fail, or pass for the wrong reason.
+Tests that check behavior must inject their own sinks and gate through `init`.
 
 **Assertion pitfall: `defaults.bool(forKey:)` returns `false` for a key that was never set.** When
 asserting persistence, check `object(forKey:) != nil` first; otherwise the test still passes with
@@ -130,7 +150,7 @@ the file's content: a regression that rewrites the same bytes passes a content c
 ## Swift 6 language mode: three remaining sites
 
 The app compiles in Swift 5 mode. Under strict concurrency checking, the only app-source
-violations are (re-checked with Xcode 27.2):
+violations are (last checked with Xcode 27.2):
 
 - `AccessibilityPermissionMonitor.swift`: references `kAXTrustedCheckOptionPrompt`, a global `var`.
 - `EventTapController.swift`: sends a non-`Sendable` `CGEvent` across a concurrency boundary
