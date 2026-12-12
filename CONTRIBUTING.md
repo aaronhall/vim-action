@@ -42,7 +42,7 @@ VimAction intercepts every keystroke system-wide, so small changes have an outsi
 
 ## Conventions
 
-- **Commit messages**: lowercase English [conventional commits](https://www.conventionalcommits.org) — `feat(scope): …`, `fix(scope): …`. Older history uses a different style; follow this one. PR titles and bodies are English too.
+- **Commit messages**: English [conventional commits](https://www.conventionalcommits.org) — `feat(scope): …`, `fix(scope): …`. Older history uses a different style; follow this one. PR titles and bodies are English too.
 - **All new text is English**: code comments, test names, log messages, docs, commits, and issue or PR text. Existing Korean comments in the source are left in place until a translation pass.
 - **Zero-warning baseline**: the app target builds with no warnings. A new warning is a failure to fix on the spot, not something to live with.
 - **Architecture invariant**: interpretation and execution stay separated. The engine in `Packages/VimActionCore` is pure Swift with no macOS dependency — it decides *what* a key means, never *how* to perform it.

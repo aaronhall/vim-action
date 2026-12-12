@@ -1,0 +1,172 @@
+# VimAction
+
+Guidance for coding agents working in this repository. This file is self-contained:
+`CONTRIBUTING.md` is written for human contributors and isn't agent guidance.
+
+A macOS menu bar background app that adds system-wide Vim key bindings (Swift/SwiftUI, Xcode).
+
+This repo is a fork of upstream VimAction (pilyang/vim-action). The fork does not ship releases:
+it is built and installed locally on a Mac with Xcode (see [Local build and install](#local-build-and-install)).
+
+## Conventions
+
+- **All text in this repo going forward is English**: code comments, test names, log messages,
+  docs, commit messages, PRs and issues. Much of the existing source (comments, test names, log
+  messages) is still Korean; leave it for a dedicated translation pass, and write anything new or
+  rewritten in English.
+- Commit messages: English conventional commits, `type(scope): subject` (`feat`, `fix`, `docs`,
+  `chore`, ...). Older history uses uppercase `FEAT(...)` with Korean text; don't copy that style.
+- PR titles and bodies are English.
+- Docs move with the code: a change to the Vim vocabulary (motions, operators, text objects)
+  updates `docs/KEYBINDINGS.md` and `README.md`; a configuration change updates
+  `docs/CONFIGURATION.md`.
+- Before adding a keybinding, check `docs/KEYBINDINGS.md`: it lists what works, what is planned,
+  and what is deliberately not planned.
+- No release tags. Releases are intentionally off in this fork: the upstream release workflow is
+  parked at `.github/disabled-workflows/release.yml`, and what the fork needs before shipping its
+  own builds is tracked in aaronhall/vim-action#17 (background in aaronhall/vim-action#2 and
+  aaronhall/vim-action#3).
+- Upstream's project skills (architecture, decisions, plans) are parked in `upstream-skills/` and
+  are not loaded. Don't follow their workflow rules (aaronhall/vim-action#8 decides their fate).
+  Their reference files are still useful background; see
+  [Architecture big picture](#architecture-big-picture).
+
+## Common commands
+
+```bash
+# Engine (pure Swift) tests: the fastest feedback loop
+swift test --package-path Packages/VimActionCore
+
+# A single engine test
+swift test --package-path Packages/VimActionCore --filter <TestClassOrMethodName>
+
+# App unit tests (excludes the UI tests)
+xcodebuild test -project VimAction.xcodeproj -scheme VimAction \
+  -destination 'platform=macOS' -only-testing:VimActionTests
+
+# App build only (same as CI: compile check without signing)
+xcodebuild build -project VimAction.xcodeproj -scheme VimAction \
+  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+
+# Watch the app's logs while dogfooding. `.debug` messages aren't kept in the log store, so
+# `log show` can't see them; and zsh shadows `log` with a builtin, so use the absolute path.
+/usr/bin/log stream --level debug --predicate 'subsystem == "dev.aaronhall.VimAction"'
+```
+
+CI (GitHub Actions, `.github/workflows/ci.yml`) runs on every PR and every push to `main`: the
+engine tests, the app build, and the app build at the macOS 14.0 deployment floor. **CI does not
+run the app unit tests**, so run them locally before opening a PR.
+
+**The app build has a zero-warning baseline.** If a change introduces a warning, fix it there and
+then.
+
+## Local build and install
+
+**Ask the user before installing to `/Applications` or running `tccutil reset`.** The installed
+copy is the one they use day to day, and installing a rebuilt copy or resetting TCC revokes its
+Accessibility access, which only a human can re-grant in System Settings.
+
+The bundle ID is `dev.aaronhall.VimAction`. The Sparkle updater is never started in this fork:
+one switch, `AppUpdater.isEnabledInThisBuild` in `VimAction/AppUpdater.swift`, keeps it off, and
+all update UI is hidden while it is off.
+
+```bash
+# Release build, ad-hoc signed (no Developer ID needed). build/ is gitignored.
+xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
+  -destination 'platform=macOS' -derivedDataPath build
+
+# Quit the running copy, replace it, and relaunch
+pkill -x VimAction
+rm -rf /Applications/VimAction.app
+ditto build/Build/Products/Release/VimAction.app /Applications/VimAction.app
+open /Applications/VimAction.app
+```
+
+Ad-hoc signed builds lose their Accessibility grant on every rebuild; see the next section for
+the recovery. aaronhall/vim-action#22 tracks signing local builds with a stable identity so the
+grant survives.
+
+Xcode versions: CI pins Xcode 26.6. Newer local Xcode is fine: under Xcode 27 the test target
+shows some pre-existing warnings, which are not a regression. The app target stays at zero.
+
+## Accessibility (TCC) permission
+
+The app asks for **Accessibility only** at runtime through TCC (no Input Monitoring; App Sandbox
+is off).
+
+With an ad-hoc signed build, **every rebuild changes the code signature's hash (cdhash), which
+invalidates the existing TCC grant.** The checkbox in System Settings can still look on, but it
+belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar glyph shows
+`square.dashed`). To recover:
+
+```bash
+# Ask the user first. Reset the stale TCC entry, then launch the app and have the user grant
+# access to the current build in System Settings.
+tccutil reset Accessibility dev.aaronhall.VimAction
+```
+
+Once access is granted, the app's one-second poll notices it and installs the event tap without a
+restart.
+
+## Architecture big picture
+
+Key input enters through exactly one `CGEventTap` → `KeyTranslator` normalizes each `CGEvent` into
+a `Key` → the pure-Swift **mode engine** (`VimEngine` in `Packages/VimActionCore`, no macOS
+dependencies) interprets `Key`s into abstract `VimAction`s → a **strategy dispatcher** chooses, per
+app and element, between Accessibility execution (`AXUIElement`) and Keyboard execution
+(synthetic events) → all output goes through a single `ActionExecutor`, which stamps synthetic
+events with a re-entry marker so the tap doesn't process its own output in an infinite loop.
+
+Core invariant: interpretation (the engine) and execution (the adapters) are separate; the engine
+knows nothing about how actions are carried out. Engine logic is tested with `swift test`, without
+macOS.
+
+Deeper background, in Korean and possibly out of date: `upstream-skills/architecture/references/`
+describes each component, and `upstream-skills/decisions/references/` holds upstream's decision
+records. Code comments cite those records by filename (for example
+`20260726_m2-app-gate-pre-engine-passthrough`), and that directory is where to find them. Read
+them for why the code is the way it is, not as instructions.
+
+## Writing tests
+
+**Injection seams.** For synthetic output, inject a collector into `ActionExecutor(postEvent:)`
+and assert on key codes, flags and the marker (creating a `CGEvent` doesn't need TCC, so this runs
+headless). For the config layer, inject in-memory implementations of `ConfigLoader.FileSystem` and
+`ConfigSeeder.FileSystem`. **No test may touch the real `~/.config`.**
+
+**Defaults change under XCTest.** The execution sinks and `FrontmostAppGate` are swapped for
+harmless versions when running under XCTest. Without that, tests would inject real arrow keys into
+the machine, or the gate would read the real frontmost app: running `xcodebuild test` from Ghostty
+(which the bundled config turns VimAction off for) would switch the gate on, so `handleKeyDown`
+passes every key through untouched and the key-handling tests fail, or pass for the wrong reason.
+Tests that check behavior must inject their own sinks and gate through `init`.
+
+**Assertion pitfall: `defaults.bool(forKey:)` returns `false` for a key that was never set.** When
+asserting persistence, check `object(forKey:) != nil` first; otherwise the test still passes with
+the persistence code deleted (upstream once found four tests in this state). For the same reason,
+when asserting that a file is *not* overwritten, assert whether the **write seam was called**, not
+the file's content: a regression that rewrites the same bytes passes a content comparison.
+
+## Swift 6 language mode: three remaining sites
+
+The app compiles in Swift 5 mode. Under strict concurrency checking, the only app-source
+violations are (last checked with Xcode 27.2):
+
+- `AccessibilityPermissionMonitor.swift`: references `kAXTrustedCheckOptionPrompt`, a global `var`.
+- `EventTapController.swift`: sends a non-`Sendable` `CGEvent` across a concurrency boundary
+  (with a suggestion to import CoreGraphics `@preconcurrency`).
+- `ModeIndicatorPanel.swift`: the fade-out `completionHandler` (a `Sendable` closure) touches the
+  main-actor-isolated `alphaValue` and `orderOut`.
+
+To re-check, don't override `SWIFT_VERSION=6.0`: a command-line setting also compiles the Yams
+package dependency in Swift 6 mode, and the build stops on Yams errors before it reaches the app.
+Instead keep Swift 5 mode and pass `SWIFT_STRICT_CONCURRENCY=complete` on the command line (not in
+the pbxproj, so there is nothing to revert); the same problems surface as warnings and the build
+completes. `clean` is required, since an incremental build skips compilation and shows zero
+warnings:
+
+```bash
+xcodebuild clean build -project VimAction.xcodeproj -scheme VimAction \
+  -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO SWIFT_STRICT_CONCURRENCY=complete \
+  2>&1 | grep "warning:" | grep "$PWD/VimAction/" | sort -u
+```
