@@ -1,6 +1,6 @@
 name: Vim behavior bug
 description: A motion, action, or mode does the wrong thing — or nothing — somewhere you type
-labels: ["bug", "area:vim"]
+labels: ["bug"]
 body:
   - type: input
     id: app
@@ -35,8 +35,10 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: VimAction version (menu bar → About VimAction) and macOS version.
-      placeholder: e.g. VimAction 1.2.0, macOS 15.5
+      description: >
+        About version (menu bar → Preferences… → About), the commit you built
+        from (`git rev-parse --short HEAD`), and the macOS version.
+      placeholder: e.g. VimAction 1.0, commit abc1234, macOS 26.1
     validations:
       required: true
   - type: textarea
