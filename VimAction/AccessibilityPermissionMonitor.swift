@@ -13,7 +13,7 @@ import os
 /// TCC는 번들ID + 코드서명 identity 기준이다. Apple Development 인증서(팀 설정)면 리빌드에도
 /// 권한이 유지되지만, ad-hoc 서명 빌드는 리빌드마다 "체크박스는 켜져 있는데 신뢰 안 됨" 상태가
 /// 될 수 있다 — 시스템 설정에서 항목 제거 후 재추가하거나
-/// `tccutil reset Accessibility dev.pilyang.VimAction`으로 복구한다.
+/// `tccutil reset Accessibility dev.aaronhall.VimAction`으로 복구한다.
 @MainActor
 @Observable
 final class AccessibilityPermissionMonitor {

@@ -136,7 +136,7 @@ struct AXWriterTests {
     @Test("쓰기는 부른 큐 위에서 동기로 실행된다 — 홉 없음")
     func writeRunsSynchronouslyOnTheCallingQueue() {
         let key = DispatchSpecificKey<String>()
-        let queue = DispatchQueue(label: "dev.pilyang.VimActionTests.axWritePosting")
+        let queue = DispatchQueue(label: "dev.aaronhall.VimActionTests.axWritePosting")
         queue.setSpecific(key: key, value: "posting")
 
         nonisolated(unsafe) var observedQueue: String?

@@ -101,7 +101,7 @@ struct FocusedTextSnapshotTests {
     @Test("리더는 물은 큐 위에서 동기로 실행된다 — 홉 없음")
     func readerRunsSynchronouslyOnTheCallingQueue() {
         let key = DispatchSpecificKey<String>()
-        let queue = DispatchQueue(label: "dev.pilyang.VimActionTests.posting")
+        let queue = DispatchQueue(label: "dev.aaronhall.VimActionTests.posting")
         queue.setSpecific(key: key, value: "posting")
 
         nonisolated(unsafe) var observedQueue: String?

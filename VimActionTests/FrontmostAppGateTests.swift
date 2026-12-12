@@ -11,7 +11,7 @@ import Testing
 private let ghosttyOnly: Set<String> = ["com.mitchellh.ghostty"]
 
 /// 자기 자신 — `Bundle.main`을 쓰지 않고 주입한다(TEST_HOST가 앱 프로세스라 머신 의존이 된다).
-private let selfID = "dev.pilyang.VimAction"
+private let selfID = "dev.aaronhall.VimAction"
 
 /// 격리된 `NotificationCenter`를 주입해 라이브 `NSWorkspace` 구독을 피한다 — 실제 최전면
 /// 앱(= 테스트를 돌린 터미널)이 판정에 새어 들면 머신 상태 의존 실패가 된다. 시드 기본값은
@@ -222,5 +222,38 @@ struct FrontmostAppNonSelfCacheTests {
     func unknownTargetIsNotDisabled() {
         #expect(!makeGate(frontmost: nil).isTargetAppDisabled)
         #expect(!makeGate(frontmost: selfID).isTargetAppDisabled)
+    }
+}
+
+/// The fork ships as `dev.aaronhall.VimAction` so it installs beside upstream without sharing
+/// a TCC identity, preferences domain or log subsystem. Everything above injects `selfID`;
+/// these two tests are the ones that cover the real, un-injected identity.
+@MainActor
+struct AppBundleIdentityTests {
+    private static let forkBundleID = "dev.aaronhall.VimAction"
+
+    @Test("the app bundle identifier is the fork's dev.aaronhall.VimAction")
+    func appBundleIdentifierIsTheForkID() {
+        // `Bundle(for:)` resolves the bundle that contains the app's code, whatever process hosts
+        // the tests; `Bundle.main` is what the gate's default self-detection reads (next test).
+        #expect(Bundle(for: FrontmostAppGate.self).bundleIdentifier == Self.forkBundleID)
+        #expect(Bundle.main.bundleIdentifier == Self.forkBundleID)
+        #expect(selfID == Self.forkBundleID, "the injected selfID must not drift from the real one")
+    }
+
+    /// No `selfBundleID` injected: the gate falls back to `Bundle.main.bundleIdentifier`. If that
+    /// default stopped matching the app's own ID, activating VimAction (menu click, reload
+    /// failure alert) would overwrite the menu's "last non-self app" with VimAction itself.
+    @Test("the gate's default self-detection treats the app's own bundle ID as itself")
+    func gateDefaultSelfDetectionMatchesAppBundleID() {
+        let gate = FrontmostAppGate(
+            notificationCenter: NotificationCenter(), frontmostBundleID: "com.apple.TextEdit",
+            frontmostProcessID: 7)
+        #expect(gate.lastNonSelfBundleID == "com.apple.TextEdit")
+
+        gate.update(bundleID: Self.forkBundleID, processID: 99)
+        #expect(gate.frontmostBundleID == Self.forkBundleID)
+        #expect(gate.lastNonSelfBundleID == "com.apple.TextEdit", "self must not replace the target")
+        #expect(gate.lastNonSelfProcessID == 7)
     }
 }

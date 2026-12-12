@@ -143,7 +143,7 @@ final class KillSwitchTap {
             // 반환하고 스레드가 끝난다 (활성화 실패와 무관하게 수명 계약은 동일하다).
             CFRunLoopRun()
         }
-        thread.name = "dev.pilyang.VimAction.killSwitchTap"
+        thread.name = "dev.aaronhall.VimAction.killSwitchTap"
         thread.qualityOfService = .userInteractive
         thread.start()
     }
