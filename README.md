@@ -24,9 +24,9 @@ It is not a full Vim emulator. It is a curated subset of motions and edits — e
 
 ## Build and install locally
 
-This fork publishes no releases, no Homebrew cask, and no signed or notarized builds. You build the app on your own Mac.
+This fork publishes no releases, no Homebrew cask, and no Developer ID-signed or notarized builds. You build the app on your own Mac.
 
-**Requirements.** The app runs on macOS 14 or later (its deployment target). Building it needs a Mac that can run a current Xcode: CI builds with Xcode 26.6 on macOS 26, and the fork's author uses Xcode 27.2. The engine package declares `swift-tools-version: 6.2`, so an Xcode with an older Swift cannot build it.
+**Requirements.** The app runs on macOS 14 or later (its deployment target). Building it needs Xcode 26 or later, the first release with Swift 6.2, which the engine package requires (`swift-tools-version: 6.2`). CI builds with Xcode 26.6 on macOS 26, and the fork's author uses Xcode 27.2. `xcodebuild` needs the full Xcode app selected, not only the Command Line Tools: `xcode-select -p` should print a path inside `Xcode.app`.
 
 ```sh
 git clone https://github.com/aaronhall/vim-action.git
@@ -37,23 +37,27 @@ xcodebuild build -project VimAction.xcodeproj -scheme VimAction \
   -configuration Release -destination 'platform=macOS' \
   -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
 
-# Install it
+# Install it. Quit VimAction first (menu bar icon -> Quit) and remove any old
+# copy: cp -R would otherwise merge into the existing bundle.
+rm -rf /Applications/VimAction.app
 cp -R build/Build/Products/Release/VimAction.app /Applications/
 open /Applications/VimAction.app
 ```
 
-**Accessibility permission and rebuilds.** The app's bundle identifier is `dev.aaronhall.VimAction`. An ad-hoc signed build has a different code identity every time you rebuild it, so macOS drops the Accessibility grant it gave the previous build: the menu bar icon shows the "not running" state and the settings window asks for permission again. If re-enabling the toggle in *System Settings → Privacy & Security → Accessibility* does not fix it, clear the stale entry and grant the permission again:
+**Accessibility permission and rebuilds.** The app's bundle identifier is `dev.aaronhall.VimAction`. If you installed upstream's build, that is a separate app with its own bundle identifier and its own Accessibility entry; quit or remove it before running this one. An ad-hoc signed build has a different code identity every time you rebuild it, so macOS drops the Accessibility grant it gave the previous build: the menu bar icon shows the "not running" state, and the menu bar menu shows "⚠ Accessibility permission required" with a *Grant Permission…* item. If re-enabling the toggle in *System Settings → Privacy & Security → Accessibility* does not fix it, clear the stale entry:
 
 ```sh
 tccutil reset Accessibility dev.aaronhall.VimAction
 ```
 
-The app does not update itself. To upgrade, quit the app, then pull, rebuild, and replace it in Applications.
+Then grant the permission again through the menu bar menu's *Grant Permission…* (or *Settings → General → Request Permission…*).
+
+The app does not update itself. To upgrade, quit the app, then pull, rebuild, and repeat the `rm -rf` and `cp -R` steps above.
 
 ## Getting started
 
 1. **Launch VimAction.** It runs as a menu bar app — no Dock icon.
-2. **Grant Accessibility permission.** The settings window opens on first launch; click *Grant Permission* and enable VimAction under *System Settings → Privacy & Security → Accessibility*. The app detects the grant within a second — no restart needed.
+2. **Grant Accessibility permission.** The settings window opens on first launch; click *Request Permission…* (or use *Grant Permission…* in the menu bar menu) and enable VimAction under *System Settings → Privacy & Security → Accessibility*. The app detects the grant within a second — no restart needed.
 3. **Press `Esc` in any text field** (or `Ctrl-[`) — you are in Normal mode. `i` puts you back in Insert.
 
 <p align="center">
