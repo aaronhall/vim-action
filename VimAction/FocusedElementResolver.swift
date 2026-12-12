@@ -47,7 +47,7 @@ final class FocusedElementResolver {
     /// AX 읽기 전용 직렬 큐. 직렬인 이유는 순서가 아니라 **동시 AX 호출을 만들지 않기**
     /// 위해서다 — 앱 전환이 연타되면 읽기가 겹친다.
     private nonisolated static let readQueue = DispatchQueue(
-        label: "dev.pilyang.VimAction.focusedElement", qos: .userInitiated)
+        label: "dev.aaronhall.VimAction.focusedElement", qos: .userInitiated)
 
     /// 프로덕션 리졸버 생성. 단위 테스트(TEST_HOST=앱 프로세스)에서는 **AX도 알림도 건드리지
     /// 않는다** — 격리된 `NotificationCenter`와 `nil` pid면 옵저버가 붙지 않아 캐시가

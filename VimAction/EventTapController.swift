@@ -233,7 +233,7 @@ final class EventTapController {
         reportAutoAXUnavailable: @escaping @Sendable (pid_t, String?, TimeInterval) -> Void
     ) -> @Sendable ([VimAction], DispatchContext) -> Void {
         guard !isRunningUnderXCTest() else { return { _, _ in } }
-        let queue = DispatchQueue(label: "dev.pilyang.VimAction.execution", qos: .userInitiated)
+        let queue = DispatchQueue(label: "dev.aaronhall.VimAction.execution", qos: .userInitiated)
         let adapter = KeyboardAdapter(
             reportExecutionFailure: reportFailure,
             reportAutoAXUnavailable: reportAutoAXUnavailable)
@@ -328,7 +328,7 @@ final class EventTapController {
     /// 복구 시점은 정지/스톨이 풀린 뒤다 — 스톨 "중"에는 재활성화를 보류한다 (스톨 게이트).
     @ObservationIgnored private var watchdogTimer: DispatchSourceTimer?
     @ObservationIgnored private let watchdogQueue =
-        DispatchQueue(label: "dev.pilyang.VimAction.tapWatchdog", qos: .utility)
+        DispatchQueue(label: "dev.aaronhall.VimAction.tapWatchdog", qos: .utility)
     /// 스톨 게이트의 신호: 직전 틱의 status 홉이 아직 메인에서 소비되지 않았으면 true.
     /// bg 틱이 세우고 메인 홉이 내린다 — 잠금은 두 스레드 간 가시성·원자성용.
     @ObservationIgnored private nonisolated let watchdogHopPending =

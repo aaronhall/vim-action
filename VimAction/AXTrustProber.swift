@@ -40,7 +40,7 @@ final class AXTrustProber {
     /// 프로브 AX 전용 직렬 큐. 직렬인 이유는 리졸버 읽기 큐와 같다 — 동시 AX 호출을 만들지
     /// 않기 위해서다. 리졸버 큐와 **분리**한 이유는 위 타입 주석(계열 판정 지연) 참조.
     private nonisolated static let probeQueue = DispatchQueue(
-        label: "dev.pilyang.VimAction.axTrustProbe", qos: .utility)
+        label: "dev.aaronhall.VimAction.axTrustProbe", qos: .utility)
 
     /// untrusted의 pid당 재프로브 횟수 상한 — 도그푸딩 조절값. 재장전이 앱 활성화 단위라
     /// 빈도는 이미 사용자 페이스로 바운드되어 있고, 이 상수는 총량만 자른다.

@@ -59,7 +59,7 @@ final class ModeIndicatorController {
     /// `.userInitiated`). ~600ms 프로브 때문에 큐를 따로 두는 `AXTrustProber`와 같은 근거·같은
     /// 형태다.
     private nonisolated static let geometryQueue = DispatchQueue(
-        label: "dev.pilyang.VimAction.mode-indicator-geometry", qos: .utility)
+        label: "dev.aaronhall.VimAction.mode-indicator-geometry", qos: .utility)
 
     /// 트리거가 함께 밀어 넣는 상태 한 묶음. 컨트롤러가 사다리를 스스로 조회하지 않는 것이
     /// 규칙이다 — 사다리는 `AppState`가 소유하고(`menuBarIndicator`), 여기는 받은 값으로만
