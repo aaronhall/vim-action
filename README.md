@@ -26,7 +26,7 @@ It is not a full Vim emulator. It is a curated subset of motions and edits — e
 
 This fork publishes no releases, no Homebrew cask, and no signed or notarized builds. You build the app on your own Mac.
 
-**Requirements.** A Mac on macOS 14 or later (the project's deployment target) with Xcode. CI builds with Xcode 26.6 on macOS 26, and the fork's author builds and tests locally with Xcode 27.2. Other Xcode versions are untested.
+**Requirements.** The app runs on macOS 14 or later (its deployment target). Building it needs a Mac that can run a current Xcode: CI builds with Xcode 26.6 on macOS 26, and the fork's author uses Xcode 27.2. The engine package declares `swift-tools-version: 6.2`, so an Xcode with an older Swift cannot build it.
 
 ```sh
 git clone https://github.com/aaronhall/vim-action.git
@@ -48,7 +48,7 @@ open /Applications/VimAction.app
 tccutil reset Accessibility dev.aaronhall.VimAction
 ```
 
-The app does not update itself. To upgrade, pull, rebuild, and replace the app in Applications.
+The app does not update itself. To upgrade, quit the app, then pull, rebuild, and replace it in Applications.
 
 ## Getting started
 
