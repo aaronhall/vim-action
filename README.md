@@ -6,9 +6,10 @@
 
 **System-wide Vim keybindings for macOS.** A menu bar app that brings modal editing — Normal and Visual modes, operators, text objects — to almost every place you type on your Mac: Notion, Slack, Apple Notes, Mail, Safari, and more. Free and open source.
 
-[![CI](https://github.com/pilyang/vim-action/actions/workflows/ci.yml/badge.svg)](https://github.com/pilyang/vim-action/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/pilyang/vim-action)](https://github.com/pilyang/vim-action/releases/latest)
-[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#install)
+This is a fork of [pilyang/vim-action](https://github.com/pilyang/vim-action), the original project. The fork is maintained separately and ships no prebuilt releases, so you build it yourself (see below).
+
+[![CI](https://github.com/aaronhall/vim-action/actions/workflows/ci.yml/badge.svg)](https://github.com/aaronhall/vim-action/actions/workflows/ci.yml)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black)](#build-and-install-locally)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <p align="center">
@@ -21,26 +22,44 @@ If you live in Vim, every Notion page and Slack message costs you a context swit
 
 It is not a full Vim emulator. It is a curated subset of motions and edits — enough to cover most text navigation and everyday editing, chosen to work reliably across apps.
 
-## Install
+## Build and install locally
 
-### Homebrew
+This fork publishes no releases, no Homebrew cask, and no Developer ID-signed or notarized builds. You build the app on your own Mac.
+
+**Requirements.** The app runs on macOS 14 or later (its deployment target), but you cannot build it on that Mac. Building needs Xcode 26 or later, the first release with Swift 6.2, which the engine package requires (`swift-tools-version: 6.2`), and Xcode 26 requires a Mac running macOS Sequoia 15.6 or later. CI builds with Xcode 26.6 on macOS 26, and the fork's author uses Xcode 27.2. `xcodebuild` needs the full Xcode app selected, not only the Command Line Tools: `xcode-select -p` should print a path inside `Xcode.app`.
+
+**Upstream's app has the same file name.** Upstream's build is also `VimAction.app`, so the install step below replaces an upstream copy in `/Applications`. To keep upstream, move it somewhere else first. Quit whichever VimAction is running before you install.
 
 ```sh
-brew install --cask pilyang/tap/vimaction
+git clone https://github.com/aaronhall/vim-action.git
+cd vim-action
+
+# Build an ad-hoc signed Release build into ./build
+xcodebuild build -project VimAction.xcodeproj -scheme VimAction \
+  -configuration Release -destination 'platform=macOS' \
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+
+# Install it. Quit VimAction first (menu bar icon → Quit VimAction) and remove
+# any old copy: cp -R would otherwise merge into the existing bundle.
+rm -rf /Applications/VimAction.app
+cp -R build/Build/Products/Release/VimAction.app /Applications/
+open /Applications/VimAction.app
 ```
 
-### Direct download
+**Accessibility permission and rebuilds.** The app's bundle identifier is `dev.aaronhall.VimAction`. Upstream's build is a separate app with its own bundle identifier and its own Accessibility entry, so its grant does not carry over. An ad-hoc signed build has a different code identity every time you rebuild it, so macOS drops the Accessibility grant it gave the previous build: the menu bar icon shows the "not running" state, and the menu bar menu shows "⚠ Accessibility permission required" with a *Grant Permission…* item. If re-enabling the toggle in *System Settings → Privacy & Security → Accessibility* does not fix it, clear the stale entry:
 
-Download the latest DMG from [Releases](https://github.com/pilyang/vim-action/releases/latest) and drag VimAction into Applications.
+```sh
+tccutil reset Accessibility dev.aaronhall.VimAction
+```
 
-Either way you get the same build: Developer ID-signed, notarized, and self-updating via Sparkle (update checks ask for your consent on first run).
+Then grant the permission again through the menu bar menu's *Grant Permission…* (or *Settings → General → Request Permission…*).
 
-**Requires macOS 14 or later.** Development and day-to-day testing happen on macOS 26; earlier versions are currently covered by build checks only, with light smoke testing in VMs planned. If anything misbehaves on a version below macOS 26, please [report it in Issues](https://github.com/pilyang/vim-action/issues) — those reports are what harden support there.
+The app does not update itself. To upgrade, quit the app, then pull, rebuild, and repeat the `rm -rf` and `cp -R` steps above.
 
 ## Getting started
 
 1. **Launch VimAction.** It runs as a menu bar app — no Dock icon.
-2. **Grant Accessibility permission.** The settings window opens on first launch; click *Grant Permission* and enable VimAction under *System Settings → Privacy & Security → Accessibility*. The app detects the grant within a second — no restart needed.
+2. **Grant Accessibility permission.** The settings window opens on first launch; click *Request Permission…* (or use *Grant Permission…* in the menu bar menu) and enable VimAction under *System Settings → Privacy & Security → Accessibility*. The app detects the grant within a second — no restart needed.
 3. **Press `Esc` in any text field** (or `Ctrl-[`) — you are in Normal mode. `i` puts you back in Insert.
 
 <p align="center">
@@ -114,18 +133,18 @@ Every configurable field — motion and action names, key token notation, scroll
 > strategy: keyboard
 > ```
 >
-> Key synthesis is the path every app used before automatic detection — nothing stops working; a few edits are just approximate instead of Vim-exact. The menu bar's **Strategy:** line shows which path the app you are in is on right now (`AX`, `Keyboard`, or `probing…`), and an [issue report](https://github.com/pilyang/vim-action/issues) is how that app gets a better default for everyone.
+> Key synthesis is the path every app used before automatic detection — nothing stops working; a few edits are just approximate instead of Vim-exact. The menu bar's **Strategy:** line shows which path the app you are in is on right now (`AX`, `Keyboard`, or `probing…`), and an [issue report](https://github.com/aaronhall/vim-action/issues) is how that app gets a better default for everyone.
 
 ## Privacy & safety
 
 An app that intercepts every keystroke has to earn trust. VimAction is built accordingly:
 
 - **Accessibility permission only.** Input Monitoring is never requested.
-- **Keystrokes never leave your Mac.** No telemetry, no analytics; the only network traffic is Sparkle checking GitHub Releases for updates.
+- **Keystrokes never leave your Mac.** No telemetry, no analytics, and the app's own code makes no network requests. The Sparkle update framework is linked but never started in this fork.
 - **Secure-input aware.** When macOS engages Secure Input (password fields), keys stop reaching VimAction, so nothing is intercepted.
 - **Hard kill switch.** `Ctrl-Option-Cmd-Esc` runs on its own event tap and dedicated thread, so it works even if the app stalls — and it also aborts any synthetic key burst mid-flight.
 - **Fails off, not weird.** Repeated execution failures automatically disable interception instead of letting a broken state keep grabbing keys.
-- **Open source and auditable.** MIT-licensed; every release is built, signed, and notarized by a public GitHub Actions pipeline.
+- **Open source and auditable.** MIT-licensed, and you build it from source yourself.
 
 ## How it works
 
@@ -168,7 +187,7 @@ VimActionTests/          # App unit tests
 docs/                    # User documentation (keybinding vocabulary)
 ```
 
-Bug reports and feature requests are welcome in [Issues](https://github.com/pilyang/vim-action/issues); for pull requests, please open an issue first — [CONTRIBUTING.md](CONTRIBUTING.md) explains the workflow. VimAction is maintained by a solo developer working with an AI coding agent (Claude Code); a human reviews, tests, and decides everything that ships.
+Bug reports and feature requests are welcome in [Issues](https://github.com/aaronhall/vim-action/issues); for pull requests, please open an issue first — [CONTRIBUTING.md](CONTRIBUTING.md) explains the workflow. VimAction is maintained by a solo developer working with an AI coding agent (Claude Code); a human reviews, tests, and decides everything that ships.
 
 ## Related projects
 
@@ -179,7 +198,9 @@ If VimAction isn't quite what you need, these explore the same idea:
 
 ## Acknowledgements
 
-VimAction owes its vocabulary — and its reason to exist — to [Vim](https://www.vim.org) and [Neovim](https://neovim.io). It also ships on open source: [Sparkle](https://sparkle-project.org) powers updates, and [Yams](https://github.com/jpsim/Yams) parses configuration.
+VimAction owes its vocabulary — and its reason to exist — to [Vim](https://www.vim.org) and [Neovim](https://neovim.io). It also builds on open source: [Yams](https://github.com/jpsim/Yams) parses configuration, and [Sparkle](https://sparkle-project.org) is linked for a possible future updater but is not started.
+
+This fork exists thanks to [pilyang/vim-action](https://github.com/pilyang/vim-action): the engine, the app, and the docs started there.
 
 ## License
 

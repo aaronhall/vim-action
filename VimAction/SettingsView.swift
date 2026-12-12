@@ -355,10 +355,10 @@ private struct AboutTab: View {
 
 /// 리터럴 URL 상수 — 여기서만 만들어지므로 항상 유효하다 (`NSImage.menuBarSymbol`과 같은 근거).
 private enum AboutLinks {
-    static let repository = URL(string: "https://github.com/pilyang/vim-action")!
-    static let issues = URL(string: "https://github.com/pilyang/vim-action/issues")!
+    static let repository = URL(string: "https://github.com/aaronhall/vim-action")!
+    static let issues = URL(string: "https://github.com/aaronhall/vim-action/issues")!
     static let keybindings = URL(
-        string: "https://github.com/pilyang/vim-action/blob/main/docs/KEYBINDINGS.md")!
+        string: "https://github.com/aaronhall/vim-action/blob/main/docs/KEYBINDINGS.md")!
 }
 
 /// "Event Tap" 행 문구를 (설치 상태, 가로채기 토글)에서 파생한다. `.running`은 탭
