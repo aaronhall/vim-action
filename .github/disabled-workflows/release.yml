@@ -1,3 +1,20 @@
+# DISABLED IN THIS FORK — do not move this back into .github/workflows/
+# without reading #2 and #3.
+#
+# This is upstream's release pipeline, parked here intact on purpose: GitHub
+# only runs workflows under .github/workflows/, so the file is inert in this
+# directory while everything about it is kept for adaptation. It cannot ship
+# aaronhall/vim-action as written — it uploads to hardcoded pilyang/vim-action
+# release URLs, bumps the cask in pilyang/homebrew-tap, signs with upstream's
+# Developer ID team (X6DU3VVLRZ), and needs five repository secrets this fork
+# does not have. A `v*` tag push would fail partway through, after a ~50
+# minute build.
+#
+# Releases are intentionally off in this fork: builds are made and installed
+# locally for now. Re-enable and adapt this only once the fork has its own
+# signing identity, update channel and distribution — see
+# aaronhall/vim-action#2 and aaronhall/vim-action#3.
+
 # 릴리스 파이프라인 — tag(v*) push 트리거 (20260810_tag-push-release-pipeline).
 #
 # 흐름: 릴리스 노트 추출(annotated tag 본문) → 빌드(Developer ID 서명, 1단계에서 확정한 오버라이드
