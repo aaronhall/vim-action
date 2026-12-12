@@ -50,6 +50,14 @@ struct AppUpdaterTests {
         #expect(AppUpdater().updater == nil)
     }
 
+    /// Pins the wiring the tests above can't see: `AppState` must get its updater handle from
+    /// `AppUpdater`, so a raw Sparkle controller added there later fails here. `AppState.init`
+    /// does no IO, and under XCTest its event tap, gate and prober are inert.
+    @Test("The app state exposes no updater handle with the fork's default")
+    func appStateExposesNoUpdaterByDefault() {
+        #expect(AppState().updater == nil)
+    }
+
     @Test("The update UI is shown when updates are enabled")
     func updateUIIsShownWhenEnabled() {
         #expect(AppUpdater(isEnabled: true).updater != nil)
