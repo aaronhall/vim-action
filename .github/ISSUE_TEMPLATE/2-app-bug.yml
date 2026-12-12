@@ -25,9 +25,9 @@ body:
     attributes:
       label: Versions
       description: >
-        VimAction version (menu bar → Preferences… → About) and the macOS
-        version.
-      placeholder: e.g. VimAction 1.2.0, macOS 15.5
+        About version (menu bar → Preferences… → About), the commit you built
+        from (`git rev-parse --short HEAD`), and the macOS version.
+      placeholder: e.g. VimAction 1.0, commit abc1234, macOS 26.1
     validations:
       required: true
   - type: textarea

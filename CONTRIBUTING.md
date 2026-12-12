@@ -1,15 +1,15 @@
 # Contributing to VimAction
 
-VimAction is a fork of the upstream project. This repository is where it is developed: the app is built and installed locally with Xcode, and there are no releases published from here. Issues and pull requests for this fork live in this repository.
+VimAction is a fork of [vim-action](https://github.com/pilyang/vim-action) by Jaepil Yang. This repository is where the fork is developed: the app is built and installed locally with Xcode, and no releases are published from here.
 
 ## The short version
 
 - **Bug reports and feature requests are the most valuable contribution.** Please open an [issue](https://github.com/aaronhall/vim-action/issues/new/choose) — the templates ask for exactly what makes a report actionable.
-- **Pull requests are welcome.** Keep one change per PR, say what it does and why, and make sure the checks below pass. When the direction is unclear, an issue or a draft PR costs far less than a finished implementation that has to be thrown away.
+- **Pull requests are welcome.** When the direction is unclear, an issue or a draft PR costs far less than a finished implementation that has to be thrown away.
 
 ## Development setup
 
-You need macOS 14 or later — that is the app's deployment target — and Xcode. CI builds with Xcode 26.6, so that is the safe floor; a newer Xcode works for local builds.
+The app runs on macOS 14 or later — that is its deployment target. Building it needs Xcode 26 or later, the first release with the Swift 6.2 toolchain that `Packages/VimActionCore/Package.swift` requires (`swift-tools-version: 6.2`). CI pins Xcode 26.6.
 
 ```sh
 # Engine tests — pure Swift, no macOS APIs, fastest feedback loop
@@ -26,7 +26,7 @@ xcodebuild build -project VimAction.xcodeproj -scheme VimAction \
 
 The `-only-testing:VimActionTests` filter matters: the `VimAction` scheme also carries the `VimActionUITests` target, which launches the app, so an unfiltered `test` run is slower without testing more. To use the app itself, open `VimAction.xcodeproj` in Xcode and run the `VimAction` scheme.
 
-CI runs on every pull request: the engine tests, an unsigned app build, and a second unsigned build with `MACOSX_DEPLOYMENT_TARGET=14.0` that keeps the deployment floor honest. It does **not** run the app unit tests, so run those locally before opening a PR.
+CI runs on every pull request: the engine tests, an unsigned app build, and a second unsigned build with `MACOSX_DEPLOYMENT_TARGET=14.0` that checks the app still builds for macOS 14.0. It does **not** run the app unit tests, so run those locally before opening a PR.
 
 Running the app needs the Accessibility permission. With default ad-hoc signing, every rebuild changes the code signature and silently invalidates the previous grant; if motions stop working after a rebuild, run
 
@@ -42,17 +42,21 @@ VimAction intercepts every keystroke system-wide, so small changes have an outsi
 
 ## Conventions
 
-- **Commit messages**: lowercase English [conventional commits](https://www.conventionalcommits.org) — `feat(scope): …`, `fix(scope): …`. PR titles and bodies are English too.
+- **Commit messages**: lowercase English [conventional commits](https://www.conventionalcommits.org) — `feat(scope): …`, `fix(scope): …`. Older history uses a different style; follow this one. PR titles and bodies are English too.
 - **All new text is English**: code comments, test names, log messages, docs, commits, and issue or PR text. Existing Korean comments in the source are left in place until a translation pass.
 - **Zero-warning baseline**: the app target builds with no warnings. A new warning is a failure to fix on the spot, not something to live with.
 - **Architecture invariant**: interpretation and execution stay separated. The engine in `Packages/VimActionCore` is pure Swift with no macOS dependency — it decides *what* a key means, never *how* to perform it.
-- **Tests stay inside the process**: no test touches the real `~/.config`, and none posts real keyboard events. Inject the in-memory seams the existing tests use — `ConfigLoader.FileSystem`, `ConfigSeeder.FileSystem`, `ActionExecutor(postEvent:)`.
-- **Docs move with the code**: a vocabulary change updates [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md), a configuration change updates [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- **Test isolation**: new tests must not touch the real `~/.config` or post real keyboard events — inject the seams the existing tests use, for example `ConfigLoader.FileSystem`, `ConfigSeeder.FileSystem`, `ActionExecutor(postEvent:)`.
+- **Docs move with the code**: a vocabulary change updates [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md) and [README.md](README.md); a configuration change updates [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## Proposing a change
 
-1. Pick the issue template that matches: Vim behavior or app behavior, bug or feature request.
-2. Describe what should change and why — for a bug, the keys you pressed, what you expected, and what happened instead.
-3. For a pull request: one concern per PR, tests for behavior changes, docs updated where they apply, CI green on the head commit.
+**Reporting a bug or requesting a feature:** open an [issue](https://github.com/aaronhall/vim-action/issues/new/choose) with the template that matches — a Vim behavior bug or request, or an app bug or request.
+
+**Sending a pull request:**
+
+1. Keep it to one concern, and say what it does and why.
+2. Add tests for behavior changes, and update the docs where they apply.
+3. Make sure CI is green on the head commit.
 
 AI-assisted contributions are welcome — much of this code is written that way — as long as you have run the checks and can explain the change yourself. Please don't send untested machine-generated PRs.
