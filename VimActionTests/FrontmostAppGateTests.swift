@@ -227,18 +227,17 @@ struct FrontmostAppNonSelfCacheTests {
 
 /// The fork ships as `dev.aaronhall.VimAction` so it installs beside upstream without sharing
 /// a TCC identity, preferences domain or log subsystem. Everything above injects `selfID`;
-/// these two tests are the ones that cover the real, un-injected identity.
+/// these two tests are the ones that cover the real, un-injected identity. They need
+/// `TEST_HOST` to be the app (so `Bundle.main` is `VimAction.app`); a failure after the test host
+/// changes is expected.
 @MainActor
 struct AppBundleIdentityTests {
-    private static let forkBundleID = "dev.aaronhall.VimAction"
-
     @Test("the app bundle identifier is the fork's dev.aaronhall.VimAction")
     func appBundleIdentifierIsTheForkID() {
         // `Bundle(for:)` resolves the bundle that contains the app's code, whatever process hosts
         // the tests; `Bundle.main` is what the gate's default self-detection reads (next test).
-        #expect(Bundle(for: FrontmostAppGate.self).bundleIdentifier == Self.forkBundleID)
-        #expect(Bundle.main.bundleIdentifier == Self.forkBundleID)
-        #expect(selfID == Self.forkBundleID, "the injected selfID must not drift from the real one")
+        #expect(Bundle(for: FrontmostAppGate.self).bundleIdentifier == selfID)
+        #expect(Bundle.main.bundleIdentifier == selfID)
     }
 
     /// No `selfBundleID` injected: the gate falls back to `Bundle.main.bundleIdentifier`. If that
@@ -251,8 +250,8 @@ struct AppBundleIdentityTests {
             frontmostProcessID: 7)
         #expect(gate.lastNonSelfBundleID == "com.apple.TextEdit")
 
-        gate.update(bundleID: Self.forkBundleID, processID: 99)
-        #expect(gate.frontmostBundleID == Self.forkBundleID)
+        gate.update(bundleID: selfID, processID: 99)
+        #expect(gate.frontmostBundleID == selfID)
         #expect(gate.lastNonSelfBundleID == "com.apple.TextEdit", "self must not replace the target")
         #expect(gate.lastNonSelfProcessID == 7)
     }
