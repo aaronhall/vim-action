@@ -1,5 +1,5 @@
 # DISABLED IN THIS FORK — do not move this back into .github/workflows/
-# without reading #2 and #3.
+# without reading aaronhall/vim-action#2 and aaronhall/vim-action#3.
 #
 # This is upstream's release pipeline, parked here intact on purpose: GitHub
 # only runs workflows under .github/workflows/, so the file is inert in this
@@ -7,8 +7,8 @@
 # aaronhall/vim-action as written — it uploads to hardcoded pilyang/vim-action
 # release URLs, bumps the cask in pilyang/homebrew-tap, signs with upstream's
 # Developer ID team (X6DU3VVLRZ), and needs five repository secrets this fork
-# does not have. A `v*` tag push would fail partway through, after a ~50
-# minute build.
+# does not have. A `v*` tag push would fail at the signing-certificate import
+# — this fork holds none of the five — before any build runs.
 #
 # Releases are intentionally off in this fork: builds are made and installed
 # locally for now. Re-enable and adapt this only once the fork has its own
