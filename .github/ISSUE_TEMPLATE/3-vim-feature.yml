@@ -1,12 +1,14 @@
 name: Vim feature request
 description: Request a motion, action, or text object — or better Vim behavior in a specific app
-labels: ["enhancement", "area:vim"]
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: >
-        Before filing: [docs/KEYBINDINGS.md](https://github.com/pilyang/vim-action/blob/main/docs/KEYBINDINGS.md)
-        lists what already works, what is planned, and what is deliberately out of scope.
+        Before filing, check the keybinding reference — `docs/KEYBINDINGS.md`
+        lists what already works, what is planned, and what is deliberately
+        out of scope:
+        https://github.com/aaronhall/vim-action/blob/main/docs/KEYBINDINGS.md
   - type: textarea
     id: what
     attributes:
