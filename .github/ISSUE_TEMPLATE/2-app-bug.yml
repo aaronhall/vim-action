@@ -1,6 +1,8 @@
 name: App bug
-description: Settings, menu bar, permissions, config loading, updates — anything that isn't Vim editing behavior
-labels: ["bug", "area:app"]
+description: >-
+  Settings, menu bar, permissions, config loading — anything that isn't Vim
+  editing behavior
+labels: ["bug"]
 body:
   - type: textarea
     id: what
@@ -22,7 +24,9 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: VimAction version (menu bar → About VimAction) and macOS version.
+      description: >
+        VimAction version (menu bar → Preferences… → About) and the macOS
+        version.
       placeholder: e.g. VimAction 1.2.0, macOS 15.5
     validations:
       required: true

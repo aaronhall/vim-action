@@ -1,6 +1,6 @@
 name: App feature request
 description: Settings, menu bar, config, or other quality-of-life ideas outside Vim behavior
-labels: ["enhancement", "area:app"]
+labels: ["enhancement"]
 body:
   - type: textarea
     id: what
