@@ -42,7 +42,7 @@ let modeTransitionFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "I in Normal → move to the first non-blank of the line and enter Insert",
         startMode: .normal,
-        steps: [step(.char("I"), .perform(.move(.lineFirstNonBlank, count: 1)))],
+        steps: [step(.char("I"), .perform(.move(.lineFirstNonBlankForInsert, count: 1)))],
         finalMode: .insert
     ),
     KeySequenceFixture(

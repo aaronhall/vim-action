@@ -74,8 +74,6 @@ func fixtures(named name: String? = nil) throws -> [Fixture] {
 
 /// What the engine makes of the keys, typed in Normal mode.
 func action(for keys: String) throws -> VimAction {
-    // The engine sends `I` as `^` until it can emit the motion of its own (VimEngine.swift).
-    if keys == "I" { return .move(.lineFirstNonBlankForInsert, count: 1) }
     var engine = VimEngine()
     _ = engine.handle(.escape)
     var output = EngineOutput.swallow

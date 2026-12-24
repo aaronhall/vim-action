@@ -79,7 +79,7 @@ private let changeCases: [OutcomeCase] =
 
 private let otherInsertCases: [OutcomeCase] = [
     insertCase("a", .move(.charRightForAppend, count: 1)),
-    insertCase("I", .move(.lineFirstNonBlank, count: 1)),
+    insertCase("I", .move(.lineFirstNonBlankForInsert, count: 1)),
     insertCase("A", .move(.lineEndForAppend, count: 1)),
     insertCase("o", .openLine(above: false)),
     insertCase("O", .openLine(above: true)),
