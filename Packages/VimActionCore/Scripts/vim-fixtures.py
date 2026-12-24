@@ -40,8 +40,8 @@ DEVIATIONS = {
     "line-breaks": "CR LF, CR, U+2028 and U+2029 end a line too, as apps treat them.",
     "cancelled-operator": "An operator Vim cancels, such as d9b with too few words before the "
     "cursor, leaves the cursor where it was. Vim moves it as far as the motion got.",
-    "continued-strings": "A trailing backslash doesn't carry a quoted string on to the next line "
-    "when looking for brackets.",
+    "continued-strings": "When looking for brackets, a backslash at the end of a line doesn't "
+    "carry a quoted string on to the next line.",
 }
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -353,7 +353,30 @@ def text_object_cases():
     return cases
 
 
-GROUPS = {"motions": motion_cases, "operators": operator_cases, "text-objects": text_object_cases}
+# What p and P paste: (text, whether it is whole lines).
+CLIPBOARDS = [("XY", False), ("1\n2", False), ("\nZ", False), ("é👍", False),
+              ("L\n", True), ("  L1\nL2\n", True), ("\n", True), ("    \n", True),
+              # Whole lines with no newline at the end, as cutting the last line leaves them.
+              ("L", True), ("  a\nb", True)]
+PASTE_TEXTS = ["ab c\n\n  de", "", "x\n", "  \nq"]
+
+
+def insertion_cases():
+    cases = everywhere([PLAIN, UNICODE] + SHORT, ["o", "O"])
+    for clipboard in CLIPBOARDS:
+        cases += everywhere(PASTE_TEXTS, ["p", "P", "3p", "2P"], clipboard=clipboard)
+        cases += [make(text, at, k, clipboard=clipboard)
+                  for text, at in [("ab c\n\n  de", 1), ("", 0)] for k in ["99p", "99P"]]
+    cases += everywhere([UNICODE], ["p", "P"], clipboard=("é👍", False))
+    return cases
+
+
+GROUPS = {
+    "motions": motion_cases,
+    "operators": operator_cases,
+    "text-objects": text_object_cases,
+    "insertion": insertion_cases,
+}
 
 
 # MARK: - Random cases
@@ -366,7 +389,7 @@ def random_text(rng):
     alphabet = ALPHABET if rng.random() < 0.5 else rng.sample(ALPHABET, 5) + ["\n", " "]
     text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 24)))
     # See the "continued-strings" deviation.
-    return re.sub(r"\\+\n", "\n", text)
+    return re.sub(r"\\+(?=\n|$)", "", text)
 
 
 def random_keys(rng, text):
@@ -396,7 +419,16 @@ def fuzz_cases(number, seed):
     cases = []
     while len(cases) < number:
         text = random_text(rng)
-        cases.append(make(text, rng.choice(carets(text)), random_keys(rng, text)))
+        at = rng.choice(carets(text))
+        if rng.random() < 0.15:
+            keys = rng.choice(["", "", "2", "3"]) + rng.choice("pP")
+            linewise = rng.random() < 0.5
+            content = random_text(rng) or "a"
+            cases.append(make(text, at, keys, clipboard=(content, linewise)))
+        elif rng.random() < 0.05:
+            cases.append(make(text, at, rng.choice("oO")))
+        else:
+            cases.append(make(text, at, random_keys(rng, text)))
     return cases
 
 

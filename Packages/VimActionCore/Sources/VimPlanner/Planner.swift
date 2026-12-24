@@ -18,10 +18,12 @@ public struct PlannerInput: Sendable {
     /// The column that `j` and `k` aim for: pass back the `column` of the previous plan, or `nil` to take
     /// the column the cursor is in.
     public var column: DesiredColumn?
+    /// What `p` and `P` would paste, or `nil` if the clipboard holds no text. Only they read it.
+    public var clipboard: Clipboard?
 
     public init(
         window: String, windowStart: Int = 0, totalLength: Int? = nil, selection: Range<Int>,
-        action: VimAction, column: DesiredColumn? = nil
+        action: VimAction, column: DesiredColumn? = nil, clipboard: Clipboard? = nil
     ) {
         self.window = window
         self.windowStart = windowStart
@@ -29,6 +31,20 @@ public struct PlannerInput: Sendable {
         self.selection = selection
         self.action = action
         self.column = column
+        self.clipboard = clipboard
+    }
+}
+
+public struct Clipboard: Hashable, Sendable {
+    public var text: String
+    /// Whether it is whole lines, to be pasted above or below a line.
+    public var isLinewise: Bool
+
+    /// Pass `isLinewise` for text a plan put there, from `EditPlan.isLinewise`. Otherwise it is whole
+    /// lines if it ends with a line break.
+    public init(text: String, isLinewise: Bool? = nil) {
+        self.text = text
+        self.isLinewise = isLinewise ?? (text.last.map(TextWindow.isLineBreak) ?? false)
     }
 }
 
@@ -102,7 +118,13 @@ public enum Planner {
                 return try text.planMove(motion, count: count, from: cursor, column: input.column)
             case .edit(let op, let range):
                 return try text.planEdit(op, range, from: cursor, column: input.column)
-            default:
+            case .openLine(let above):
+                return try text.planOpenLine(above: above, from: cursor)
+            case .paste(let before, let count):
+                guard let clipboard = input.clipboard else { return .nothingToDo }
+                return try text.planPaste(clipboard, before: before, count: count, from: cursor)
+            case .beginSelection, .switchSelectionWise, .extendSelection, .clearSelection, .undo,
+                .redo, .scroll:
                 return .unsupported
             }
         } catch {

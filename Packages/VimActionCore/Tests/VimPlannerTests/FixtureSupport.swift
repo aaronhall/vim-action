@@ -92,7 +92,8 @@ func action(for keys: String) throws -> VimAction {
 extension Fixture {
     func plannerInput() throws -> PlannerInput {
         PlannerInput(
-            window: input, selection: at..<at, action: try action(for: keys), column: column?.value)
+            window: input, selection: at..<at, action: try action(for: keys), column: column?.value,
+            clipboard: clipboard.map { Clipboard(text: $0, isLinewise: linewise) })
     }
 }
 

@@ -37,6 +37,9 @@ private func difference(from fixture: Fixture) throws -> String? {
     if let wants = fixture.wants?.value, plan.column != wants {
         return "column \(String(describing: plan.column)) for \(wants)"
     }
+    if fixture.clipboard != nil, field.clipboard != fixture.clipboard {
+        return "pasting changed the clipboard"
+    }
     if fixture.clipboard == nil, let failure = registerDifference(plan, field, from: fixture) {
         return failure
     }
