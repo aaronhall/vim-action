@@ -8,7 +8,10 @@ let package = Package(
         .library(name: "VimActionConfig", targets: ["VimActionConfig"]),
     ],
     dependencies: [
-        // 설정 파서 전용 의존. VimEngine은 의존을 선언하지 않아 Yams가 엔진으로 새지 않는다.
+        // A dependency of the config parser only. VimEngine declares no dependency, so Yams cannot leak into the engine.
+        // Package.resolved is committed — this is an app, not a library, so reproducible builds come first, and
+        // the parser robustness tests depend on Yams scalar resolution (`yes` → bool, etc.), so diverging versions would make
+        // CI and local results differ. The workspace's Package.resolved is committed for the same reason.
         .package(url: "https://github.com/jpsim/Yams.git", from: "5.1.0")
     ],
     targets: [
