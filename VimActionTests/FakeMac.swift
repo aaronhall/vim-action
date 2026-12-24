@@ -33,11 +33,13 @@ nonisolated final class HandDrivenExecutor: ActionPerforming {
 
     func perform(_ action: VimAction, on target: FocusTarget) async -> ActionOutcome {
         let (answers, answer) = AsyncStream<ActionOutcome>.makeStream()
-        state.withLock {
-            $0.actions.append(action)
-            $0.answer = answer
-        }
         return await withTaskCancellationHandler {
+            // Only in here, where a cancel is sure to be counted at once: a test that waits for the action
+            // may cancel it right after.
+            state.withLock {
+                $0.actions.append(action)
+                $0.answer = answer
+            }
             for await outcome in answers {
                 if outcome == .done, let edit = CGEvent(
                     keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_ANSI_X), keyDown: true)

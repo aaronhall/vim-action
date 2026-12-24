@@ -166,12 +166,16 @@ struct KeyHoldingTests {
             let mac = try FakeMac(defaults)
             try mac.press([kVK_ANSI_X, kVK_ANSI_J])
             await mac.waitForAction()
+            let action = try #require(mac.controller.runningAction)
             await mac.clock.waitForSleeper()
 
             mac.clock.advance(by: .milliseconds(499))
             #expect(mac.executor.cancelCount == 0)
             mac.clock.advance(by: .milliseconds(1))
-            while mac.executor.cancelCount == 0 { await Task.yield() }
+            // Nobody answers for it, so it only ends if it's cancelled. Until then nothing else may start.
+            await action.value
+            #expect(mac.executor.cancelCount == 1)
+            #expect(mac.executor.actions.count == 1)
 
             mac.deliver()
             await mac.waitForAction(2)

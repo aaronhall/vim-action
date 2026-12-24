@@ -168,10 +168,11 @@ back through the tap. What to know before changing this:
 - Held keys are dropped if a command that should have entered Insert didn't (they were meant as text),
   if another app gets the focus, and on every reset (interception off, kill switch, changed setting).
 - `Esc` stops a counted command that has run for 150 ms, unless it belongs to what was typed ahead.
-- An action without an outcome counts as failed after 500 ms, plus 10 ms per further step of its
-  count. A fence is given up on after 100 ms.
-- Stopping an action means cancelling its task. The kill switch does that from its own thread, and a
-  reset also ignores the outcome.
+- An action without an outcome counts as failed after 500 ms, plus 10 ms per further key that its
+  count takes (`VimAction.stepCount`). A fence is given up on after 100 ms.
+- Stopping an action means cancelling its task. Nothing else starts until it reports back, for up to
+  200 ms, because it may still be clearing its selection. The kill switch cancels from its own thread.
+  A reset doesn't wait, and ignores the outcome.
 - Repeats from a held-down key are dropped while keys are being held, and every key we send gets a
   key-up of its own, because the tap doesn't see the real ones.
 - That fences come back hasn't been tested in a real session yet. If they don't, the log says

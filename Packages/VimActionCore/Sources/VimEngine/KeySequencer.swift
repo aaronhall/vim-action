@@ -71,10 +71,16 @@ public struct KeySequencer<Event> {
         /// Nothing is under way: keys go straight through the engine.
         case idle
         case running(id: UInt32, action: VimAction, since: Duration)
-        /// `Esc` has stopped the action, but its outcome isn't in yet. The executor may still be clearing up.
-        case stopping(id: UInt32)
+        /// The action was told to stop, but its outcome isn't in yet. The executor may still be sending keys,
+        /// such as the one that clears its selection, so nothing else may start.
+        case stopping(id: UInt32, reason: StopReason)
         /// Waiting for the fence behind the last keys that were sent.
         case settling(fence: UInt32)
+    }
+
+    private enum StopReason {
+        case escape
+        case timeLimit
     }
 
     private var engine: VimEngine
@@ -110,10 +116,15 @@ public struct KeySequencer<Event> {
         _ key: Key?, isRepeat: Bool = false, at moment: Moment, event: @autoclosure () -> Event
     ) -> Decision {
         guard case .idle = state else {
-            if stopsAction(key, at: moment.time) {
+            if case .running(let id, let action, let since) = state,
+                isStop(key, for: action, after: moment.time - since)
+            {
                 let escape = HeldKey(
                     key: .escape, event: event(), app: moment.app, stoppedCommand: true)
-                return Decision(passesThrough: false, effects: stopAction(because: escape, at: moment.time))
+                // Everything typed before it is dropped: it was meant for where the command would have ended.
+                held = [escape]
+                return Decision(
+                    passesThrough: false, effects: stop(id, reason: .escape, at: moment.time))
             }
             // Holding a key down sends repeats faster than some apps can follow. Queued up, they'd go on
             // long after the key was released; dropped, the key repeats as fast as the app keeps up.
@@ -137,11 +148,18 @@ public struct KeySequencer<Event> {
     public mutating func actionFinished(
         _ id: UInt32, _ outcome: ActionOutcome, at moment: Moment
     ) -> [Effect] {
-        let wasStopped: Bool
+        var outcome = outcome
+        var wasStopped = false
         switch state {
-        case .running(id, _, _): wasStopped = false
-        case .stopping(id): wasStopped = true
-        default: return []
+        case .running(id, _, _):
+            break
+        case .stopping(id, .escape):
+            wasStopped = true
+        case .stopping(id, .timeLimit):
+            // It had failed when its time was up, whatever it says now.
+            outcome = .failed("no result within the time limit")
+        default:
+            return []
         }
 
         let shouldEnterInsert = engine.modeWhenDone == .insert
@@ -173,8 +191,10 @@ public struct KeySequencer<Event> {
         switch state {
         case .idle:
             return []
-        case .running(let id, _, _), .stopping(let id):
-            return [.stop] + actionFinished(id, .failed("no result within the time limit"), at: moment)
+        case .running(let id, _, _):
+            return stop(id, reason: .timeLimit, at: moment.time)
+        case .stopping(let id, _):
+            return actionFinished(id, .failed("no result after it was told to stop"), at: moment)
         case .settling:
             return handleHeldKeys(afterSending: false, at: moment)
         }
@@ -232,39 +252,46 @@ public struct KeySequencer<Event> {
         return lastID
     }
 
-    // MARK: - Stopping a long command
+    // MARK: - Stopping an action
 
-    /// Whether this key is an `Esc` that is meant to stop the running action.
+    /// Tells the action to stop and gives it a moment to report back.
+    private mutating func stop(_ id: UInt32, reason: StopReason, at time: Duration) -> [Effect] {
+        state = .stopping(id: id, reason: reason)
+        deadline = time + Self.stopTimeLimit
+        return [.stop]
+    }
+
+    /// Whether this key is an `Esc` that is meant to stop `action`, which has been running for `runTime`.
     ///
     /// `Esc` is also an ordinary key that people type ahead, as in `ciwfoo<Esc>`, and taking that one for a
-    /// stop would lose the edit. So it only stops a command that takes several steps, that has run long
-    /// enough for the user to react to it, and only if `Esc` has nothing else left to do.
-    private func stopsAction(_ key: Key?, at time: Duration) -> Bool {
-        guard let key, VimEngine.normalized(key) == .escape,
-            case .running(_, let action, let since) = state
-        else { return false }
-        return action.stepCount > 1 && time - since >= Self.reactionTime && !escapeIsTypedAhead
+    /// stop would lose the edit. So it only stops a counted command that has run long enough for the user to
+    /// react to it, and only if `Esc` has nothing to do in what was typed ahead.
+    private func isStop(_ key: Key?, for action: VimAction, after runTime: Duration) -> Bool {
+        guard let key, VimEngine.normalized(key) == .escape else { return false }
+        return action.count > 1 && runTime >= Self.reactionTime && !escapeIsTypedAhead
     }
 
-    /// Whether `Esc` would end typing or a half-typed command, supposing that everything before it works.
-    /// Those are the cases where the engine swallows it.
+    /// Whether `Esc` has something to do in what was typed ahead: end the text, a half-typed command or a
+    /// Visual selection. This supposes that everything before it works.
+    ///
+    /// What the running command itself leads to doesn't count. `Esc` during `1000cc` would leave the Insert
+    /// mode that comes with it, but nobody has typed anything there yet.
     private var escapeIsTypedAhead: Bool {
+        guard !held.isEmpty else { return false }
         var engine = self.engine
         engine.finish(.done)
+        var startsSelection = false
         for case let key? in held.map(\.key) {
-            if case .perform = engine.handle(key) { engine.finish(.done) }
+            guard case .perform(let action) = engine.handle(key) else { continue }
+            if case .beginSelection = action { startsSelection = true }
+            engine.finish(.done)
         }
-        return engine.handle(.escape) == .swallow
-    }
-
-    /// Everything typed before the `Esc` is dropped: it was meant for where the command would have ended.
-    private mutating func stopAction(because escape: HeldKey, at time: Duration) -> [Effect] {
-        guard case .running(let id, _, _) = state else { return [] }
-        held = [escape]
-        state = .stopping(id: id)
-        let limit = time + Self.baseTimeLimit
-        deadline = min(deadline ?? limit, limit)
-        return [.stop]
+        switch engine.handle(.escape) {
+        case .swallow: return true
+        // It would leave Visual, which may also have been there before the running command.
+        case .perform: return startsSelection
+        case .passthrough: return false
+        }
     }
 }
 
@@ -274,9 +301,13 @@ extension KeySequencer {
     /// How long an action of a single step may take.
     static var baseTimeLimit: Duration { .milliseconds(500) }
 
-    /// What each further step adds. A long count can rightly take seconds: a keyboard shortcut that selects
-    /// leaves about 5 ms between two keys, so `1000x` needs around 5 seconds. This is twice that.
+    /// What each further step adds. A long count can rightly take seconds: an executor that edits with the
+    /// app's shortcuts needs a gap between its keys, which comes to about 6 ms per key.
     static var timeLimitPerStep: Duration { .milliseconds(10) }
+
+    /// How long an action that was told to stop has for clearing up. Going on sooner could start the next
+    /// command on a selection that is about to be cleared; an executor that takes longer is stuck.
+    static var stopTimeLimit: Duration { .milliseconds(200) }
 
     /// How long to wait for a fence. It normally takes about a millisecond, so after this it isn't coming,
     /// for example because macOS has switched the tap off.
@@ -293,22 +324,31 @@ extension KeySequencer {
 }
 
 extension VimAction {
-    /// Roughly how many steps it takes to carry this out. More than one means that it can be long.
-    var stepCount: Int {
+    /// How often this repeats something: the count that was typed, or 1 if it makes no difference.
+    var count: Int {
         switch self {
         case .move(_, let count), .extendSelection(_, let count), .paste(_, let count),
-            .undo(let count), .redo(let count):
+            .undo(let count), .redo(let count), .scroll(_, _, let count),
+            .edit(_, .motion(_, let count)), .edit(_, .line(let count)),
+            .edit(_, .linewiseMotion(_, let count)):
             return count
-        case .scroll(_, _, let count):
-            // A page is dozens of arrow keys, which is also why the engine caps this count lower.
-            return count * 30
-        case .edit(_, let range):
-            switch range {
-            case .motion(_, let count), .line(let count), .linewiseMotion(_, let count): return count
-            case .textObject, .selection, .selectedLines: return 1
-            }
-        case .beginSelection, .switchSelectionWise, .clearSelection, .openLine:
+        case .edit(_, .textObject), .edit(_, .selection), .edit(_, .selectedLines),
+            .beginSelection, .switchSelectionWise, .clearSelection, .openLine:
             return 1
+        }
+    }
+
+    /// Roughly how many keys an executor sends for it, not counting the few that every command needs.
+    var stepCount: Int {
+        switch self {
+        // A page is dozens of arrow keys, which is also why the engine caps this count lower.
+        case .scroll: count * 30
+        // macOS has no shortcut for the start of the next word. It takes two words forward and one back.
+        case .edit(_, .motion(.wordForward, _)): count * 3
+        // Up to the first line, then down again to select them all.
+        case .edit(_, .linewiseMotion(.lineUp, _)): count * 2
+        // Moves by word take several keys too, but those need no gap between them.
+        default: count
         }
     }
 }

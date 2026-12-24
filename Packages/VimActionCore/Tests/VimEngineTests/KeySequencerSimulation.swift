@@ -40,6 +40,8 @@ struct KeySequencerSimulation {
     var outcome: (VimAction) -> ActionOutcome? = { _ in .done }
     /// Whether the executor gives up when it's told to stop, as it should.
     var executorStops = true
+    /// How long it needs for that.
+    var stopDelay: Duration = .milliseconds(2)
     /// How long a posted event needs to get back to the tap, and so to the app.
     var trip: Duration = .milliseconds(1)
     /// `false` loses every fence, as if macOS had switched the tap off.
@@ -188,7 +190,7 @@ struct KeySequencerSimulation {
                 default: false
                 }
             }
-            schedule(.outcome(id: id, .failed("stopped")), at: time + .milliseconds(2))
+            schedule(.outcome(id: id, .failed("stopped")), at: time + stopDelay)
         }
     }
 }

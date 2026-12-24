@@ -269,6 +269,38 @@ func escapeStopsAndLeavesVisual() {
     #expect(mac.mode == .normal)
 }
 
+@Test("Rule 4: Esc stops a counted change too, as long as nothing was typed ahead",
+    arguments: ["1000cc", "c1000j", "c500w", "1000s"])
+func escapeStopsCountedChange(command: String) {
+    var mac = longCommand(command)
+    mac.type("⎋x", from: ms(1000))
+    mac.run()
+    #expect(mac.stops == [ms(1000)])
+    #expect(mac.arrivals == [.edit(x)], "the change didn't happen, and x is a command again")
+    #expect(mac.mode == .normal)
+}
+
+@Test("Rule 4: an Esc that ends a selection typed ahead stops nothing", arguments: ["v", "vjj", "Vj"])
+func escapeAfterSelectionIsTypedAhead(selection: String) {
+    var mac = longCommand("1000j" + selection)
+    mac.type("⎋", from: ms(400))
+    mac.run()
+    #expect(mac.stops.isEmpty)
+    #expect(mac.actions.count == selection.count + 2)
+    #expect(mac.actions.last == .clearSelection)
+    #expect(mac.mode == .normal)
+}
+
+@Test("Rule 4: in Visual, motions typed ahead don't keep Esc from stopping the command")
+func escapeStopsWithMotionsTypedAheadInVisual() {
+    var mac = longCommand("v1000jjj")
+    mac.type("⎋", from: ms(400))
+    mac.run()
+    #expect(mac.stops == [ms(400)])
+    #expect(mac.actions.last == .clearSelection)
+    #expect(mac.mode == .normal)
+}
+
 @Test("Rule 4: an Esc that belongs to the text typed ahead stops nothing")
 func escapeAfterTextIsTypedAhead() {
     var mac = longCommand("1000cwfoo")
@@ -296,15 +328,16 @@ func heldDownEscapeStops() {
     #expect(mac.stops == [ms(250)])
 }
 
-@Test("Rule 4: Esc doesn't stop a single edit that takes long")
-func escapeDoesNotStopSingleEdit() {
+/// `dw` takes several keys, but it's still a single edit.
+@Test("Rule 4: Esc doesn't stop a single edit that takes long", arguments: [("dd", dd), ("dw", dw)])
+func escapeDoesNotStopSingleEdit(command: String, action: VimAction) {
     var mac = Simulation()
     mac.actionDelay = { _ in ms(400) }
-    mac.type("dd")
+    mac.type(command)
     mac.type("⎋", from: ms(300))
     mac.run()
     #expect(mac.stops.isEmpty)
-    #expect(mac.arrivals == [.edit(dd), .key("⎋")])
+    #expect(mac.arrivals == [.edit(action), .key("⎋")])
 }
 
 @Test("Rule 4: an executor that doesn't stop is given up on")
@@ -372,19 +405,41 @@ func missingOutcomeCountsAsFailed() {
     #expect(mac.actions == [x, j])
 }
 
-@Test("Rule 6: an outcome that comes after the time limit is ignored")
-func outcomeAfterTheLimitIsIgnored() {
+/// After 600 ms the sequencer still waits for the executor to stop; after 800 ms it has given up on it.
+@Test("Rule 6: an outcome that comes after the time limit makes no difference", arguments: [600, 800])
+func outcomeAfterTheLimitIsIgnored(delay: Int) {
     var mac = Simulation()
     mac.executorStops = false
-    mac.actionDelay = { _ in ms(700) }
-    mac.type("cc")
+    mac.actionDelay = { _ in ms(delay) }
+    mac.type("ccfoo")
     mac.run()
     #expect(mac.mode == .normal)
     #expect(mac.failures.count == 1)
+    #expect(mac.text.isEmpty, "rule 5 holds here as well")
 }
 
+/// The limit for `x` is 500 ms, and for `1000j` it is 10,490 ms. The `Esc` comes just before that.
+@Test("After a stop, the next command waits until the executor has cleared up",
+    arguments: [("xj", nil, 500), ("1000j", "⎋j", 10_485)] as [(String, String?, Int)])
+func nextCommandWaitsForTheStop(command: String, then keys: String?, stop: Int) {
+    var mac = Simulation()
+    mac.actionDelay = { $0 == j ? ms(16) : ms(60_000) }
+    mac.stopDelay = ms(20)
+    mac.type(command)
+    if let keys { mac.type(keys, from: ms(stop)) }
+    mac.run(until: ms(20_000))
+    #expect(mac.stops == [ms(stop)])
+    // The stop, 20 ms to clear up, and a trip for the fence.
+    #expect(mac.started.last?.action == j)
+    #expect(mac.started.last?.time == ms(stop + 21))
+}
+
+/// Measured with the shortcut executor of aaronhall/vim-action#33.
 @Test("Rule 6: a long count gets the time it needs",
-    arguments: [("1000w", 1000), ("1000x", 5000), ("33p", 400)])
+    arguments: [
+        ("1000w", 1000), ("1000x", 6280), ("33p", 400), ("d60w", 1120), ("d100w", 1910), ("y200w", 3800),
+        ("d200k", 2520), ("d500k", 6280),
+    ])
 func longCountsAreNotCutOff(keys: String, takes: Int) {
     var mac = Simulation()
     mac.actionDelay = { _ in ms(takes) }
@@ -403,6 +458,8 @@ func timeLimits() {
     #expect(Sequencer.timeLimit(for: .edit(.delete, .selection)) == ms(500))
     #expect(Sequencer.timeLimit(for: .edit(.delete, .line(count: 11))) == ms(600))
     #expect(Sequencer.timeLimit(for: .edit(.delete, .linewiseMotion(.lineDown, count: 11))) == ms(600))
+    #expect(Sequencer.timeLimit(for: .edit(.delete, .linewiseMotion(.lineUp, count: 11))) == ms(710))
+    #expect(Sequencer.timeLimit(for: .edit(.yank, .motion(.wordForward, count: 11))) == ms(820))
     #expect(Sequencer.timeLimit(for: thousandJ) == ms(10_490))
     #expect(Sequencer.timeLimit(for: .scroll(.halfPage, forward: true, count: 33)) == ms(10_390))
 }

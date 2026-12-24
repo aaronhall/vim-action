@@ -154,8 +154,8 @@ final class EventTapController {
     /// the outcome.
     @ObservationIgnored private let executor: any ActionPerforming
 
-    /// The action being carried out. There is at most one, because the engine hands out the next action only
-    /// after it got the outcome of this one. In a locked box, because the kill switch cancels it from its own
+    /// The action being carried out. The next one starts only after it has reported back, unless it was
+    /// cancelled and doesn't do so in time: such an action may still be running beside this one. In a locked box, because the kill switch cancels it from its own
     /// thread: cancelling is what stops output that is still being posted, and a stuck main thread mustn't
     /// be in the way of that.
     @ObservationIgnored private nonisolated let runningActionBox =
