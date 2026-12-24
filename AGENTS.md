@@ -71,9 +71,11 @@ one switch, `AppUpdater.isEnabledInThisBuild` in `VimAction/AppUpdater.swift`, k
 all update UI is hidden while it is off.
 
 ```bash
-# Release build, ad-hoc signed (no Developer ID needed). build/ is gitignored.
+# Release build. build/ is gitignored.
 xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
-  -destination 'platform=macOS' -derivedDataPath build
+  -destination 'platform=macOS' -derivedDataPath build \
+  CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
 
 # Quit the running copy, replace it, and relaunch
 pkill -x VimAction
@@ -82,9 +84,30 @@ ditto build/Build/Products/Release/VimAction.app /Applications/VimAction.app
 open /Applications/VimAction.app
 ```
 
-Ad-hoc signed builds lose their Accessibility grant on every rebuild; see the next section for
-the recovery. aaronhall/vim-action#22 tracks signing local builds with a stable identity so the
-grant survives.
+The overrides apply only to the command they're typed on, so CI and fresh clones need no
+certificate:
+
+- `signing/local.entitlements` turns library validation off. Ad-hoc and self-signed code has no
+  team ID, so without it the hardened runtime stops the app from loading its own
+  `Sparkle.framework`, and the app doesn't launch. **Every local Release build needs it.**
+- `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO` leaves out `get-task-allow`, so a debugger can't attach
+  to the installed app.
+- The last line signs with a stable identity, which is what keeps the Accessibility grant across
+  rebuilds. Without the certificate, leave that line off to build ad-hoc.
+
+### One-time setup: a stable signing identity
+
+**Ask the user first; creating the certificate is theirs to do or approve.** In Keychain Access,
+choose Keychain Access > Certificate Assistant > Create a Certificate, name it
+`VimAction Local Signing`, keep the identity type "Self-Signed Root", and set the certificate type
+to "Code Signing". No Apple ID or developer account is involved. The first build that uses it asks
+for access to the private key; choose "Always Allow", so later builds don't stop on that prompt.
+From then on, any program running as that user can sign with the certificate, including one that
+poses as VimAction to inherit its Accessibility grant, so keep the certificate on this Mac only.
+
+The first install signed this way needs one last grant: reset the old entry (next section), launch
+the app and have the user grant access. Later builds signed with the same certificate keep it.
+Making a new certificate, even with the same name, loses the grant again.
 
 Xcode versions: CI pins Xcode 26.6. Newer local Xcode is fine: under Xcode 27 the test target
 shows some pre-existing warnings, which are not a regression. The app target stays at zero.
@@ -94,7 +117,8 @@ shows some pre-existing warnings, which are not a regression. The app target sta
 The app asks for **Accessibility only** at runtime through TCC (no Input Monitoring; App Sandbox
 is off).
 
-With an ad-hoc signed build, **every rebuild changes the code signature's hash (cdhash), which
+A build signed with the [stable identity](#one-time-setup-a-stable-signing-identity) keeps its grant
+across rebuilds. With an ad-hoc signed build, **every rebuild changes the code signature's hash (cdhash), which
 invalidates the existing TCC grant.** The checkbox in System Settings can still look on, but it
 belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar glyph shows
 `square.dashed`). To recover:
