@@ -277,7 +277,8 @@ public struct VimEngine: Sendable {
             // dozens of keystrokes, so maxCount alone effectively bypasses the "worst-case runaway total" the
             // clamp aims at (999 Ctrl-f ≈ 30k strokes). 33 is the maxCount equivalent (≈ 990 strokes) at
             // fullPage's 30 strokes.
-            // The value comes from the adapter's stroke expansion (30 strokes), so revisit it if that changes.
+            // The 30 came from the editing code that has since been removed, so check it again when scrolling
+            // is rebuilt.
             // half (15 strokes) has no separate cap, to keep a single cap.
             if case .scroll = action { count = min(count, Self.maxScrollCount) }
             return .replace(Array(repeating: action, count: count))

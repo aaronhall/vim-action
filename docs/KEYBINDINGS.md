@@ -1,6 +1,6 @@
 # VimAction Keybindings
 
-System-wide Vim keybindings for macOS. This document is the reference for what VimAction supports today and what is planned — it describes the *vocabulary* (which keys mean what), not the implementation, and not the implementation order.
+System-wide Vim keybindings for macOS. This document is the reference for the keys VimAction is being rebuilt to support and what is planned beyond them — it describes the *vocabulary* (which keys mean what), not the implementation, and not the implementation order.
 
 > **VimAction is being rebuilt, and `main` can't edit text yet.** The tables below describe the target and are being re-verified. ✅ marks vocabulary that is part of that target and was carried out by the editing code now being replaced; it does not mean that `main` does it today.
 
@@ -8,8 +8,8 @@ System-wide Vim keybindings for macOS. This document is the reference for what V
 >
 > | Mark | Meaning |
 > |:----:|---------|
-> | ✅ | Supported |
-> | 🚧 | Partially supported — see Notes |
+> | ✅ | Part of the target, and carried out by the editing code now being replaced |
+> | 🚧 | Only part of the entry is ✅ — see Notes |
 > | 📅 | Planned |
 > | ❌ | Not planned |
 
