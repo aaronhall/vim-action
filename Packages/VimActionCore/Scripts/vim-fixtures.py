@@ -339,8 +339,9 @@ PAIR_TEXTS = ["x Oa bC y", "OaObCcC d", "OCz O C", "no pair", "a O b", "a C b Oc
               # number of quotes, which then don't count; and an escaped backslash, which doesn't
               # escape the bracket after it.
               "Oa 'C' bC", "Oa 'Q' QCQ bC", "Oa Q C bC", r"Oa \\C bC",
-              # A backslash that carries a string on to the next line.
-              "Oa Qb\\\nc C d Q eC"]
+              # A backslash that carries a string on to the next line, for a search that starts outside a
+              # string and one that starts inside.
+              "Oa Qb\\\nc C d Q eC", "QOQ\\\n  CQ"]
 
 
 def scopes(op, keys):
