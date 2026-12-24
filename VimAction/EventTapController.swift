@@ -12,14 +12,14 @@ import VimEngine
 
 /// Owner of the single main CGEventTap. Feeds keyDown through `KeyTranslator` → `VimEngine` and applies
 /// the engine's decision (pass-through / swallow / replace) to the event; synthetic events marked by
-/// `ActionExecutor` pass through without reinterpretation. A replace's actions go to the serial post queue —
-/// the callback only enqueues, and the adapter creates and posts `CGEvent`s on the queue.
+/// `ActionExecutor` pass through without reinterpretation. A replace's actions go to the injected
+/// execution sink, which for now only logs them.
 @MainActor
 @Observable
 final class EventTapController {
     /// `nonisolated` — a pure value has no reason to inherit isolation, and if it did, even its `Equatable`
     /// conformance would be main-isolated, so the pure layers that handle the ladder as values
-    /// (`MenuBarIndicator`, the indicator display check) could not even compare it.
+    /// (`MenuBarIndicator`) could not even compare it.
     nonisolated enum Status: Equatable {
         /// Accessibility not granted — installation refused, per the invariant.
         case waitingForPermission
@@ -148,112 +148,28 @@ final class EventTapController {
     /// the same rule: **the callback only reads the cache**, and notifications (app activation, `AXObserver`) update it.
     ///
     /// The difference is that it is a **dispatch payload**, not a gate — the app gate passes keys through before
-    /// the engine, while the element family is used only for whether the adapter filters the engine's actions.
+    /// the engine, while the element family only tells execution which of the engine's actions are safe to run.
     @ObservationIgnored private let focusedElement: FocusedElementResolver
 
-    /// The auto strategy probe collaborator — beside the gate and the resolver under the same rule: **the
-    /// callback only reads the verdict cache** (one dictionary lookup), and all the probe's AX contact happens on
-    /// a dedicated queue. The one other thing the callback does is the trigger signal after a `.replace` dispatch
-    /// (`noteReplaceDispatch` — flag bookkeeping + enqueue only) (`20260813_auto-verdict-pid-lifetime-and-runtime-demotion.md`).
-    @ObservationIgnored private let axTrustProber: AXTrustProber
-
-    /// The only exit for execution sequences. The default (`keyboardActionSink`) captures the serial post
-    /// queue and `KeyboardAdapter`, so the queue lives as long as this property (= the controller).
+    /// The only exit for execution sequences. It is a closure for the same reason as
+    /// `ActionExecutor.postEvent`: tests replace it with a synchronous collector to assert the wiring.
     ///
-    /// It is a closure for the same reason as `ActionExecutor.postEvent` — tests replace it with a synchronous
-    /// collector to assert the wiring without a queue hop, and no real keys are injected into the machine.
-    ///
-    /// Carrying the context (family, profile) as an argument is the contract — it must be the **value at key
-    /// input time** read in the callback (main); if the post queue read the cache later, filtering would follow
+    /// Carrying the context as an argument is the contract: it must be the **value at key input time**
+    /// read in the callback (main); if the sink read the cache later, on another queue, it would follow
     /// whatever focus or app had moved in between.
     ///
-    /// **It is `lazy` because of the failure report path** — the production sink must hand the adapter a
-    /// closure that comes back to `self` (the controller's `reportExecutionFailure`), but a stored property's
-    /// initializer runs before class phase 1 ends and cannot capture `self`. lazy defers it to first access
-    /// (= `handleKeyDown`, main-isolated), removing that constraint. The injected value lives in `injectedDispatchActions`.
-    @ObservationIgnored private lazy var dispatchActions:
-        @Sendable ([VimAction], DispatchContext) -> Void = injectedDispatchActions
-        ?? Self.keyboardActionSink(
-            abort: executionAbort,
-            reportFailure: { [weak self] failedAt in
-                // The counter is used only inside the controller's MainActor isolation — keep the hop, and
-                // capture **only the time** on the post queue to send along (the false trip in the `AXWriteEffects.apply` comment).
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated { self?.reportExecutionFailure(at: failedAt) }
-                }
-            },
-            reportAutoAXUnavailable: { [weak self] processID, bundleID, failedAt in
-                // The demotion counter and the verdict cache are the prober's MainActor contract — same shape as
-                // `reportFailure`, just adding the hop; time, pid and bundle ID arrive captured on the post queue.
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self?.axTrustProber.noteAutoAXUnavailable(
-                            processID: processID, bundleID: bundleID, at: failedAt)
-                    }
-                }
-            })
+    /// It is called synchronously from the tap callback, so a sink that does real work must hand it off
+    /// to its own queue (the lightweight-callback invariant).
+    @ObservationIgnored private let dispatchActions: @Sendable ([VimAction], DispatchContext) -> Void
 
-    /// Injected sink — when `nil`, the lazy above builds the production one.
-    @ObservationIgnored private let injectedDispatchActions:
-        (@Sendable ([VimAction], DispatchContext) -> Void)?
-
-    /// Frontmost app bundle id → the profile used for execution. `AppState` injects the `ConfigStore` lookup —
-    /// the controller does not know the config layer (one-way dependency, like the gate and the resolver).
-    /// It is called in one place, `handleKeyDown` (main), and is only a dictionary read (the lightweight-callback invariant).
-    /// `nil` = no profile (`.empty`) — the default for tests and previews that come up without config wiring.
-    @ObservationIgnored private let profileProvider: ((String?) -> ResolvedProfile)?
-
-    /// Production execution path: calls `KeyboardAdapter` on the serial post queue.
+    /// Stands in until the editing code is rebuilt: it logs what would have run and does nothing.
     ///
-    /// **Calling the adapter inside the queue is the contract** — `CGEvent` is non-`Sendable`, so creation and
-    /// posting must share a context (so no value crosses isolation in the first place). The queue being serial
-    /// is also the contract: if the keystroke order of several key inputs got mixed, the caret would go astray.
-    ///
-    /// Why the sink closure holds the queue rather than a `private let` on the controller: wiring tests plug
-    /// in a synchronous collector through the same seam as `ActionExecutor(postEvent:)` and assert immediately —
-    /// the existence of the queue hop is left to real-device checks anyway.
-    ///
-    /// This queue is also the context for the dispatch path's **AX reads**: the adapter reads around the caret
-    /// per action with `context.processID` (lazily), so the callback and main stay free of AX contact, and
-    /// Notion's 7–16 ms-per-key `selectedRange` stays inside this burst.
-    ///
-    /// It is a no-op under unit tests — TEST_HOST is the app process, so left alone, tests that produce
-    /// `.replace` would inject real arrow keys into the developer's machine (the same rule as the XCTest guard
-    /// in `startIfPermitted`). Tests that observe the wiring inject their own sink explicitly.
-    ///
-    /// Only the generation travels through the latch here, and **`dispatchActions`'s signature is unchanged** —
-    /// aborting is the execution layer's concern, so the controller has no reason to carry generations around.
-    ///
-    /// `reportFailure` is the channel through which the adapter sends AX write failures back — **it takes the
-    /// failure time as an argument** (captured on the post queue). The controller's counter is a MainActor
-    /// contract, so the closure side takes the hop, and this sink only plugs it into the adapter.
-    ///
-    /// `reportAutoAXUnavailable` is the channel through which an auto-originated `.axUnavailable` goes back to
-    /// the prober's runtime demotion entry point — the rules for time (captured on the post queue) and the hop
-    /// are the same as `reportFailure`; only the landing point is `axTrustProber` instead of the controller counter.
-    private static func keyboardActionSink(
-        abort: ExecutionAbortLatch,
-        reportFailure: @escaping @Sendable (TimeInterval) -> Void,
-        reportAutoAXUnavailable: @escaping @Sendable (pid_t, String?, TimeInterval) -> Void
-    ) -> @Sendable ([VimAction], DispatchContext) -> Void {
-        guard !isRunningUnderXCTest() else { return { _, _ in } }
-        let queue = DispatchQueue(label: "dev.aaronhall.VimAction.execution", qos: .userInitiated)
-        let adapter = KeyboardAdapter(
-            reportExecutionFailure: reportFailure,
-            reportAutoAXUnavailable: reportAutoAXUnavailable)
-        return { actions, context in
-            // `beginRun` must be **outside the queue** (on the tap callback thread) — inside the queue, the
-            // generation would go up only after the running burst finished, cutting nothing. The cost is one lock +
-            // one increment, which keeps the lightweight-callback invariant.
-            let run = abort.beginRun()
-            queue.async {
-                adapter.execute(
-                    actions, family: context.family, profile: context.profile,
-                    effectiveStrategy: context.effectiveStrategy,
-                    processID: context.processID, bundleID: context.bundleID,
-                    isCurrent: { abort.isCurrent(run) })
-            }
-        }
+    /// Only one summary line per key: count repetition can produce thousands of actions, and a burst of
+    /// logs inside the tap callback causes a tap timeout.
+    private nonisolated static let logOnlySink: @Sendable ([VimAction], DispatchContext) -> Void = { actions, _ in
+        Logger.eventTap.debug(
+            "no editing yet — dropped ×\(actions.count, privacy: .public): \(String(describing: actions.first), privacy: .public)"
+        )
     }
 
     /// Execution failure burst detector — `reportExecutionFailure` is its only consumer.
@@ -283,11 +199,11 @@ final class EventTapController {
     nonisolated var isKillSwitchRequested: Bool { killSwitchRequested.withLock { $0 } }
 
     /// Execution abort latch — the signal that cuts a burst being posted. All three setters (new user input,
-    /// master toggle off, kill switch) meet here, and the only consumer is the adapter on the post queue.
+    /// master toggle off, kill switch) meet here. Nothing consumes it until the editing code is rebuilt.
     ///
-    /// The point is that the controller owns it — in the wiring where the sink closure alone owned the queue,
-    /// the controller had no cancel handle and the kill switch could not stop in-flight work (measured in
-    /// step 0). Now the controller and the sink share the same latch.
+    /// The point is that the controller owns it: when an execution sink alone owned its queue, the
+    /// controller had no cancel handle and the kill switch could not stop in-flight work (measured in
+    /// step 0). Whatever posts events has to share this latch and ask it between chunks.
     ///
     /// It is internal for the same reason as `isKillSwitchRequested` — a missing invalidation point is a silent
     /// failure, so tests observe the generation directly to pin it as a contract.
@@ -305,28 +221,6 @@ final class EventTapController {
     /// order would flip the order on the reinstall path after an install failure.
     @ObservationIgnored var onTapInstalled: (() -> Void)?
 
-    /// Called every time the mode actually changes — the trigger for the on-screen indicator. `mode` is
-    /// `@Observable`, so SwiftUI updates on its own, but the overlay is a collaborator, not a view, and needs a
-    /// hook to push it (the same wiring as `onTapInstalled`).
-    ///
-    /// **Called in the tap callback's synchronous section** — the hook only enqueues, and AX and window work
-    /// must be pushed after it (the lightweight-callback invariant).
-    @ObservationIgnored var onModeChange: (() -> Void)?
-
-    /// The pid source for the indicator's geometry reads. **The same source as the dispatch path
-    /// (`DispatchContext.processID`)** — the app the resolver is observing, not the frontmost gate
-    /// (`FrontmostAppGate`), so the element the overlay targets and the element keys actually go to cannot diverge.
-    var observedProcessID: pid_t? { focusedElement.observedProcessID }
-
-    /// Pass-through for the indicator's re-anchor hook — the resolver reports focus, app and window changes. The
-    /// point is to forward it without stored state (the same shape as `observedProcessID`): the controller owns
-    /// the resolver and `AppState` sees only the controller, so there is no reason to expose the resolver or hold
-    /// two copies of the hook for one piece of wiring.
-    var onFocusGeometryChanged: (() -> Void)? {
-        get { focusedElement.onFocusGeometryChanged }
-        set { focusedElement.onFocusGeometryChanged = newValue }
-    }
-
     /// Tap watchdog — periodically polls in the background whether the tap is enabled, to cover the failure mode
     /// the callback re-enable cannot (on a full stop or long stall the `tapDisabledBy*` notification itself is lost).
     /// Recovery happens after the stop or stall is lifted — re-enabling is held back *during* a stall (the stall gate).
@@ -338,14 +232,11 @@ final class EventTapController {
     @ObservationIgnored private nonisolated let watchdogHopPending =
         OSAllocatedUnfairLock(initialState: false)
 
-    /// The four injections from `defaults` to `dispatchActions` are all for tests. With `.standard` for
-    /// `defaults`, values persisted on the real device leak in, since TEST_HOST is the app process. The other
-    /// three already have default factories that are harmless under XCTest (no real frontmost app lookup /
-    /// no AX or notification subscription / posting is a no-op), but tests that **verify the behavior** of the
-    /// gate, the resolver or the wiring put their own in here.
-    ///
-    /// `profileProvider` is also a production injection point — `AppState` hooks up the `ConfigStore` lookup
-    /// (the same wiring as injecting the gate instance alongside).
+    /// The four injections are all for tests. With `.standard` for `defaults`, values persisted on the real
+    /// device leak in, since TEST_HOST is the app process. The other three already have defaults that are
+    /// harmless under XCTest (no real frontmost app lookup / no AX or notification subscription / a sink
+    /// that only logs), but tests that **verify the behavior** of the gate, the resolver or the wiring put
+    /// their own in here. `AppState` also injects the gate in production.
     ///
     /// The defaults are `nil` because of isolation — default argument expressions are evaluated in a
     /// nonisolated context, so `@MainActor` factories cannot go there. `nil` = "use the production default".
@@ -353,19 +244,13 @@ final class EventTapController {
         defaults: UserDefaults = .standard,
         frontmostAppGate: FrontmostAppGate? = nil,
         focusedElement: FocusedElementResolver? = nil,
-        axTrustProber: AXTrustProber? = nil,
-        dispatchActions: (@Sendable ([VimAction], DispatchContext) -> Void)? = nil,
-        profileProvider: ((String?) -> ResolvedProfile)? = nil
+        dispatchActions: (@Sendable ([VimAction], DispatchContext) -> Void)? = nil
     ) {
         self.defaults = defaults
         self.frontmostAppGate = frontmostAppGate ?? .forCurrentEnvironment()
         self.focusedElement = focusedElement ?? .forCurrentEnvironment()
-        self.axTrustProber = axTrustProber ?? .forCurrentEnvironment()
-        self.profileProvider = profileProvider
         self.executionAbort = ExecutionAbortLatch()
-        // Building the production sink is deferred to `dispatchActions` (lazy) — the failure report closure
-        // must capture `self`, and we are still in phase 1 here.
-        self.injectedDispatchActions = dispatchActions
+        self.dispatchActions = dispatchActions ?? Self.logOnlySink
         self.isInterceptionEnabled = defaults.bool(
             forKey: PreferenceKeys.interceptionEnabled, default: true)
         let escapeEnabled = defaults.bool(
@@ -392,13 +277,11 @@ final class EventTapController {
         updateMode(.insert)
     }
 
-    /// **The only place** `mode` is assigned. With the equality guard gathered here, `@Observable` over-firing
-    /// (invalidating the menu bar on every keyDown while typing in Insert) and indicator over-firing share one
-    /// check — with split assignment points, fixing only one side would still compile.
+    /// **The only place** `mode` is assigned. The equality guard lives here: `@Observable` fires even on an
+    /// equal assignment and would invalidate the menu bar on every keyDown while typing in Insert.
     private func updateMode(_ newMode: Mode) {
         guard mode != newMode else { return }
         mode = newMode
-        onModeChange?()
     }
 
     /// Installs the tap only when Accessibility is granted (no permission means no install — an invariant).
@@ -407,10 +290,6 @@ final class EventTapController {
         // off→on toggle tests reach here through didSet, so the same guard as bootstrap is needed.
         guard !isRunningUnderXCTest() else { return }
         guard tapPort == nil else { return }
-        // Finish the execution sink's lazy initialization **here** — if the first access were `handleKeyDown`,
-        // creating the post queue and allocating the adapter would land in the tap callback's synchronous section
-        // (the lightweight-callback invariant). The tap is not installed yet, so no key can come in meanwhile.
-        _ = dispatchActions
         guard AXIsProcessTrusted() else {
             status = .waitingForPermission
             Logger.eventTap.info("Accessibility not granted — tap install held back")
@@ -736,9 +615,9 @@ final class EventTapController {
 
     /// Reports one execution failure — on a burst (default 5 in 1 second), interception turns off automatically.
     ///
-    /// At M1 there are no callers: the engine does not throw and there is no adapter yet, so there is no source
-    /// of errors to report. When the execution layer (the Keyboard adapter) arrives, its failure points gather
-    /// here — do not create a new off path then.
+    /// Nothing in the app calls this yet: the engine does not throw and the editing code is being rebuilt, so
+    /// there is no source of errors to report. The new execution code's failure points gather here — do not
+    /// create a new off path then.
     ///
     /// Off is just the assignment `isInterceptionEnabled = false` — the didSet of the existing soft-off path
     /// already handles engine Insert reset, watchdog stop, tap disable, race sealing, persistence and the menu
@@ -840,8 +719,8 @@ final class EventTapController {
         }
         let output = engine.handle(key)
         // The equality guard is inside `updateMode`: @Observable fires on assignment alone, without an equality check,
-        // so an unconditional assignment would run menu bar SwiftUI invalidation and the indicator trigger on the
-        // callback path for every keyDown while typing in Insert.
+        // so an unconditional assignment would run menu bar SwiftUI invalidation on the callback path for every
+        // keyDown while typing in Insert.
         updateMode(engine.mode)
 
         // Log only swallow/replace — logging passthrough (Insert typing) too would make it a keylogger.
@@ -854,45 +733,15 @@ final class EventTapController {
             #endif
             return nil
         case .replace:
-            // Swallow the original and hand the actions to the serial post queue — the callback only enqueues, and the
-            // adapter creates and posts `CGEvent`s on the queue (the lightweight-callback invariant).
-            //
-            // Only one summary log: count repetition can produce thousands of actions, and a burst of logs inside the
-            // callback causes a tap timeout. Compared against the adapter's "unsupported action skip" summary, it
-            // separates gate and wiring problems from mapping problems, so it stays after wiring.
-            #if DEBUG
-            Logger.eventTap.debug(
-                "replace ×\(output.actions.count, privacy: .public): \(String(describing: output.actions.first), privacy: .public)"
-            )
-            #endif
-            // Family and profile are read **here** — the callback is main-isolated, so reading the caches is only a
-            // synchronous property access and dictionary lookup (the lightweight-callback invariant), and the values
-            // are the snapshot at key input time.
-            //
-            // bundleID is bound to a local so the profile lookup and the context use **the same value** — reading
-            // it twice would let an app switch in between make the log label and the profile disagree.
-            let bundleID = frontmostAppGate.frontmostBundleID
-            // Only a missing provider (tests without a config layer) gives `.empty` — in production, `ConfigStore`
-            // answers `.noProfile` for an app without a profile file.
-            let profile = profileProvider?(bundleID) ?? .empty
-            // The strategy is **folded here** — the execution layer does not know `.auto`. The pid is the resolver's,
-            // the same value as the context — binding the verdict to the pid and looking it up from the same source
-            // on consumption closes the app-switch mismatch window that arises because the bundle ID (gate) and the
-            // pid (resolver) come from separate observers (`20260813_auto-verdict-pid-lifetime-and-runtime-demotion.md`).
-            let processID = focusedElement.observedProcessID
-            let effective = effectiveStrategy(
-                profile.strategy, verdict: axTrustProber.verdict(for: processID))
+            // Swallow the original and hand the actions to the execution sink. The context is read **here**:
+            // the callback is main-isolated, so reading the caches is only a synchronous property access (the
+            // lightweight-callback invariant), and the values are the snapshot at key input time.
             dispatchActions(
                 output.actions,
                 DispatchContext(
                     family: focusedElement.family,
-                    processID: processID, bundleID: bundleID,
-                    profile: profile, effectiveStrategy: effective))
-            // The trigger comes **after** the dispatch — this key already went out under the verdict just folded
-            // (keyboard if pending), and the probe changes things only from the next key on (keyboard execution of the
-            // first few keys is a decided, accepted cost).
-            axTrustProber.noteReplaceDispatch(
-                processID: processID, bundleID: bundleID, declaredStrategy: profile.strategy)
+                    processID: focusedElement.observedProcessID,
+                    bundleID: frontmostAppGate.frontmostBundleID))
             return nil
         }
     }

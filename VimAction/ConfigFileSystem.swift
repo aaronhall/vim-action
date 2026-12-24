@@ -11,8 +11,7 @@ import VimActionConfig
 /// their own in-memory seams, so these `.live`s are used only on the production path.
 nonisolated extension ConfigLoader.FileSystem {
     static let live = ConfigLoader.FileSystem(
-        readFile: { try? String(contentsOfFile: $0, encoding: .utf8) },
-        listDirectory: { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }
+        readFile: { try? String(contentsOfFile: $0, encoding: .utf8) }
     )
 }
 

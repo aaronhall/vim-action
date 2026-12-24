@@ -1,7 +1,7 @@
 /// The mode state machine. Takes a normalized `Key` and emits a handling decision and abstract actions.
 ///
 /// This type knows nothing of macOS — it makes no AX calls, synthesizes no key events and does not
-/// track the frontmost app. That logic belongs to the strategy dispatcher/adapters and must not come in here.
+/// track the frontmost app. That logic belongs to the execution layer and must not come in here.
 public struct VimEngine: Sendable {
     /// The partial command being accumulated in Normal mode (the only internal state besides the mode).
     /// A builder that fills the grammar slots of multi-key commands such as `3w`, `dd` and `diw`;
@@ -277,7 +277,8 @@ public struct VimEngine: Sendable {
             // dozens of keystrokes, so maxCount alone effectively bypasses the "worst-case runaway total" the
             // clamp aims at (999 Ctrl-f ≈ 30k strokes). 33 is the maxCount equivalent (≈ 990 strokes) at
             // fullPage's 30 strokes.
-            // The value comes from the adapter's stroke expansion (30 strokes), so revisit it if that changes.
+            // The 30 came from the editing code that has since been removed, so check it again when scrolling
+            // is rebuilt.
             // half (15 strokes) has no separate cap, to keep a single cap.
             if case .scroll = action { count = min(count, Self.maxScrollCount) }
             return .replace(Array(repeating: action, count: count))

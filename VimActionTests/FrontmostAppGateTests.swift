@@ -113,8 +113,8 @@ struct FrontmostAppNonSelfCacheTests {
     }
 
     /// The key regression guard of this PR — keeps the `NSApp.activate` of a menu click or a reload failure alert
-    /// from wiping the target app info. The pid is kept as part of the same pair — the menu's "Strategy:" line
-    /// looks up the verdict with this pid.
+    /// from wiping the target app info. The pid is kept as part of the same pair, so the two never name
+    /// different apps.
     @Test("Activating self does not overwrite the non-self cache")
     func selfActivationKeepsTarget() {
         let gate = makeGate(frontmost: "com.apple.TextEdit")
@@ -123,7 +123,7 @@ struct FrontmostAppNonSelfCacheTests {
         gate.update(bundleID: selfID, processID: 99)
         #expect(gate.frontmostBundleID == selfID, "the frontmost cache truthfully holds self")
         #expect(gate.lastNonSelfBundleID == "com.apple.TextEdit")
-        #expect(gate.lastNonSelfProcessID == 7, "if self's pid overwrote the verdict lookup key, the display would be wrong")
+        #expect(gate.lastNonSelfProcessID == 7, "if self's pid overwrote the target's, the pair would name two different apps")
 
         gate.update(bundleID: "com.apple.TextEdit", processID: 7)
         #expect(gate.lastNonSelfBundleID == "com.apple.TextEdit")
@@ -131,7 +131,7 @@ struct FrontmostAppNonSelfCacheTests {
     }
 
     /// A relaunch of the same bundle ID (new pid) is no change by the frontmost cache, so the dedupe guard stops it —
-    /// which is why the pair update comes **before** the guard. Filtered together, the menu's verdict lookup would keep a dead pid.
+    /// which is why the pair update comes **before** the guard. Filtered together, the pair would keep a dead pid.
     @Test("A new pid of the same bundle updates the non-self pair")
     func sameBundleNewProcessIDUpdatesPair() {
         let gate = makeGate(frontmost: nil)

@@ -19,7 +19,7 @@ let package = Package(
         .testTarget(name: "VimEngineTests", dependencies: ["VimEngine"]),
         .target(
             name: "VimActionConfig",
-            dependencies: ["VimEngine", .product(name: "Yams", package: "Yams")]
+            dependencies: [.product(name: "Yams", package: "Yams")]
         ),
         .testTarget(name: "VimActionConfigTests", dependencies: ["VimActionConfig"]),
     ]

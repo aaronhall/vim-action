@@ -16,7 +16,7 @@ struct FailureBurstCounter {
     /// Window length (seconds) and threshold count — "5 within 1 second" is the default. Kept as
     /// constants to leave room for tuning from real-use data.
     ///
-    /// The threshold counts causing key inputs (`AXWriteEffects` folds the reports). Two things
+    /// The threshold counts causing key inputs, so a caller reports at most once per key. Two things
     /// remain unverified: auto-repeat keyDowns are not filtered, so holding a key down (default
     /// repeat settings) reaches 5 in 1 second; and an automatic trip is also a soft off, so it
     /// persists as off across restarts. Both get re-evaluated once real failure data accumulates.

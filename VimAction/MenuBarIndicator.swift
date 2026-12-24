@@ -8,8 +8,7 @@ import VimEngine
 /// What the menu bar shows right now — the single result of the priority ladder. The glyph, the
 /// accessibility text and whether to use the custom image are all derived from it.
 ///
-/// It is `nonisolated` because this type is a pure value — the overlay's display check compares
-/// ladder results outside isolation (`ModeIndicatorController.presentation`).
+/// It is `nonisolated` because this type is a pure value and has no reason to inherit isolation.
 ///
 /// The ladder is gathered into one value to prevent drift: if the three derivations each
 /// re-implemented the priority, fixing just one would still compile, and the breakage that follows

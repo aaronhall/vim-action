@@ -1,5 +1,5 @@
 /// An abstract action produced by the engine. It expresses only "what to do";
-/// "how to execute it" (an AX call or key synthesis) is the strategy adapter's job.
+/// "how to execute it" (an AX call or key synthesis) is the execution layer's job.
 public enum VimAction: Hashable, Sendable {
     case move(Motion)
     case edit(Operator, TextRange)

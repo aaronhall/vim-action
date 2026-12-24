@@ -32,18 +32,15 @@ nonisolated enum SyntheticEventMarker {
 /// The single channel for posting every synthetic event, and the only place that stamps the marker
 /// before posting.
 ///
-/// There is one channel **per primitive** — AX attribute writes are owned by `AXWriter` under the
-/// same rule (it has no marker concept: AX writes never come back through the tap).
-///
-/// At M1 there are no callers — mapping `VimAction` → CGEvent sequences belongs to the Keyboard
-/// adapter milestone; this only provides the posting primitive that will be its exit.
+/// Nothing in the app calls it yet: the code that turns a `VimAction` into events is being
+/// rebuilt, and this posting primitive is its exit.
 ///
 /// Isolation is type-level `nonisolated` + `Sendable` — posting happens on a serial queue outside
 /// the tap callback (the lightweight-callback invariant), so this value crosses to the queue.
 /// Declaring `Sendable` makes a non-`Sendable` stored property a compile error the moment it is added.
 ///
 /// `CGEvent` is not `Sendable`. So the contract is **create the events in the same context as the
-/// `post` caller (the serial queue)** — when the adapter builds the sequence on the queue, no
+/// `post` caller (the serial queue)** — when the sequence is built on the queue, no
 /// non-`Sendable` value crosses isolation in the first place.
 nonisolated struct ActionExecutor: Sendable {
     /// Injected post function — production uses `.cgSessionEventTap` (the same tap the main tap

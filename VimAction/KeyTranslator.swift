@@ -127,15 +127,15 @@ enum KeyTranslator {
 
     /// Whether the physical positions of the synthetic command keys (`Cmd-Z/X/C/V`) match QWERTY — the
     /// check for skipping substitution **on the output side**. The ASCII-capable defense of input
-    /// translation does not cover output: the mapper emits ANSI keycodes as logical keycodes and the target
-    /// app reinterprets them with the active layout, so without substitution `u`'s `Cmd-Z` becomes `Cmd-W`
-    /// (close window) on AZERTY (`20260806_non-qwerty-command-key-handling.md`). When true the adapter skips
-    /// substitution — being byte-identical to the current behavior is the proof, and `commandKeyCodes`
-    /// substitution is active only on non-QWERTY.
+    /// translation does not cover output: a synthetic shortcut names an ANSI keycode and the target
+    /// app reinterprets it with the active layout, so without substitution `u`'s `Cmd-Z` becomes `Cmd-W`
+    /// (close window) on AZERTY (`20260806_non-qwerty-command-key-handling.md`). When true, no substitution
+    /// is needed; `commandKeyCodes` substitution is for non-QWERTY only. Nothing reads either until the
+    /// editing code is rebuilt.
     ///
-    /// The adapter on the post queue reads it, so it is a lock box. Why the initial value is true: the value
-    /// is updated whenever the translate path (main) fills the layout cache, and actions only ever come from
-    /// keys that went through translate, so when the adapter reads it, it is current for that key.
+    /// It is meant to be read off main, so it is a lock box. Why the initial value is true: the value is
+    /// updated whenever the translate path (main) fills the layout cache, and actions only ever come from
+    /// keys that went through translate, so at execution time it is current for that key.
     private nonisolated static let qwertyCommandKeysBox = OSAllocatedUnfairLock(initialState: true)
     nonisolated static var hasQwertyCommandKeys: Bool { qwertyCommandKeysBox.withLock { $0 } }
 
@@ -158,14 +158,14 @@ enum KeyTranslator {
         qwertyCommandKeysBox.withLock { $0 = matches }
         // The reverse lookup is refreshed on the same trigger — the check and the table must share a
         // lifecycle to leave no window for divergence. If the behavior check above cleared the cache
-        // (translation failure), the table is cleared too — an empty table holds everything back at the
-        // adapter gate, which is the conservative direction.
+        // (translation failure), the table is cleared too — an empty table holds every command
+        // key back, which is the conservative direction.
         let codes = cachedLayoutData.map(commandKeyCodes(in:)) ?? [:]
         commandKeyCodesBox.withLock { $0 = codes }
     }
 
     /// Reverse lookup table of the keycodes that produce the synthetic command key characters (`z/x/c/v`)
-    /// in the current layout — the input with which, on non-QWERTY, the adapter substitutes the logical
+    /// in the current layout — the input with which, on non-QWERTY, execution substitutes the logical
     /// ANSI keycodes (6/7/8/9) right before posting. The lock box, refresh timing and initial value all
     /// follow the same logic as `hasQwertyCommandKeys`
     /// (`20260806_non-qwerty-command-key-handling.md`).
@@ -181,7 +181,7 @@ enum KeyTranslator {
 
     /// Finds the keycodes that produce `z/x/c/v` in the layout data — a single pass over keycodes 0–50
     /// (the ANSI character area), the first keycode per character, stopping early once all 4 are found
-    /// (QWERTY finishes at keycode 9). A character that is not found has no entry — the adapter holds back
+    /// (QWERTY finishes at keycode 9). A character that is not found has no entry — execution must hold back
     /// only the actions that need that character. Shifted output is not checked — redo (`Shift-Cmd-Z`) just
     /// adds the Shift flag to the z keycode.
     ///

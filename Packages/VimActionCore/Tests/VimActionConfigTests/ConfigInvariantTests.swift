@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import VimEngine
 
 @testable import VimActionConfig
 
@@ -75,42 +74,18 @@ func yamsStaysOutOfTheEngine() throws {
 @Test("the golden fixture reads with zero diagnostics")
 func goldenFixtureLoadsCleanly() {
     let configPath = "/config/vim-action/config.yaml"
-    let profilesDirectory = "/config/vim-action/profiles"
     let fileSystem = InMemoryFileSystem(files: [
         configPath: """
             apps:
               com.mitchellh.ghostty: false
               com.microsoft.VSCode: false
               com.exafunction.windsurf: true
-            """,
-        "\(profilesDirectory)/com.tinyspeck.slackmacgap.yaml": """
-            name: Slack
-            actions:
-              open_line: disabled
-            """,
-        "\(profilesDirectory)/notion.id.yaml": """
-            name: Notion
-            scroll:
-              half_page_lines: 20
-              full_page_lines: 40
-            motions:
-              document_start: disabled
-              document_end: [cmd-down]
-            """,
+            """
     ])
 
-    let result = ConfigLoader(
-        configPath: configPath,
-        profilesDirectory: profilesDirectory,
-        fileSystem: fileSystem.loaderFileSystem
-    ).load()
+    let result = ConfigLoader(configPath: configPath, fileSystem: fileSystem.loaderFileSystem).load()
 
     #expect(result.warnings.isEmpty)
     #expect(result.errors.isEmpty)
     #expect(result.snapshot.global.apps.count == 3)
-
-    let notion = result.snapshot.profiles["notion.id"]
-    #expect(notion?.halfPageLines == 20)
-    #expect(notion?.motionOverride(for: .documentEnd) == .strokes([ConfigKeyStroke(.down, [.cmd])]))
-    #expect(result.snapshot.profiles["com.tinyspeck.slackmacgap"]?.actions == [.openLine: .disabled])
 }

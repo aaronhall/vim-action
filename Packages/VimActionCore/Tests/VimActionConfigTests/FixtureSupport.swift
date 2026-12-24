@@ -20,6 +20,8 @@ final class InMemoryFileSystem: @unchecked Sendable {
     var directories: Set<String>
     /// Paths whose writes are made to fail (for testing the write-failure path).
     var unwritablePaths: Set<String> = []
+    /// Every path the read seam was asked for.
+    var readPaths: [String] = []
 
     init(files: [String: String] = [:], directories: Set<String> = []) {
         self.files = files
@@ -28,12 +30,9 @@ final class InMemoryFileSystem: @unchecked Sendable {
 
     var loaderFileSystem: ConfigLoader.FileSystem {
         ConfigLoader.FileSystem(
-            readFile: { [self] path in files[path] },
-            listDirectory: { [self] directory in
-                files.keys
-                    .filter { $0.hasPrefix(directory + "/") }
-                    .map { String($0.dropFirst(directory.count + 1)) }
-                    .filter { !$0.contains("/") }
+            readFile: { [self] path in
+                readPaths.append(path)
+                return files[path]
             }
         )
     }

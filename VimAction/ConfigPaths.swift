@@ -11,5 +11,4 @@ import Foundation
 nonisolated enum ConfigPaths {
     static var directory: String { NSHomeDirectory() + "/.config/vim-action" }
     static var configPath: String { directory + "/config.yaml" }
-    static var profilesDirectory: String { directory + "/profiles" }
 }
