@@ -86,6 +86,9 @@ public struct EditPlan: Equatable, Sendable {
         case cut
         /// Copy the selection to the clipboard. Only ever on a non-empty selection.
         case copy
+        /// Paste the clipboard once. `3p` is three of these, with a `newLine` between where the text
+        /// needs one. It counts as one edit (`VimAction.paste`, docs/KEYBINDINGS.md), so an executor has
+        /// to join them into a single paste, which one undo takes back.
         case paste
         /// Insert a line break at the caret, as Return does.
         case newLine
