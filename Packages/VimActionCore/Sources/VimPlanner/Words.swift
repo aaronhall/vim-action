@@ -10,10 +10,10 @@ extension TextWindow {
         for step in 0..<count {
             let last = step == count - 1
             let startClass = try wordClass(position)
-            let onLastLine = try character(at: lineEnd(position)) == nil
             guard var next = try stepForward(position) else { return (position, true) }
             position = next.position
-            if (next.crossedLine || next.reachedLineEnd) && onLastLine { return (position, true) }
+            // Reaching the end of the text straight away is a failure.
+            if try next.reachedLineEnd && character(at: position) == nil { return (position, true) }
             if (next.crossedLine || next.reachedLineEnd) && forOperator && last {
                 return (position, false)
             }

@@ -73,3 +73,47 @@ func windowThatDoesNotHoldTheCaretAsksForMore() {
         action: .move(.charRight, count: 1))
     #expect(Planner.plan(input) == .needsMoreText)
 }
+
+/// A paragraph can be one very long line, so what happens near the cursor mustn't need its ends.
+@Test(arguments: [
+    VimAction.move(.wordForward, count: 2),
+    .move(.wordBackward, count: 2),
+    .move(.wordEndForward, count: 2),
+    .move(.charLeft, count: 3),
+    .move(.charRight, count: 3),
+    .edit(.delete, .motion(.wordForward, count: 1)),
+    .edit(.change, .motion(.wordForward, count: 1)),
+    .edit(.delete, .textObject(.word(.around))),
+    .paste(before: false, count: 1),
+])
+func theMiddleOfALongLineIsEnough(action: VimAction) {
+    let input = PlannerInput(
+        window: "alpha beta gamma delta epsilon zeta", windowStart: 500, totalLength: 1000,
+        selection: 512..<512, action: action, clipboard: Clipboard(text: "x"))
+    guard case .plan = Planner.plan(input) else {
+        Issue.record("got \(Planner.plan(input))")
+        return
+    }
+}
+
+@Test
+func splitCharactersNeverChangeAnEdit() {
+    let text = "ab 👨‍👩‍👧 (c\u{301})\ne \"🇫🇷\"\n\n  h"
+    let boundaries = text.indices.map { text.utf16.distance(from: text.startIndex, to: $0) }
+    let ranges: [VimAction.TextRange] = [
+        .motion(.wordBackward, count: 2), .motion(.wordEndForward, count: 1), .line(count: 2),
+        .textObject(.word(.around)), .textObject(.quote(.double, .inner)),
+        .textObject(.pair(.paren, .around)),
+    ]
+    let actions = ranges.map { VimAction.edit(.delete, $0) } + [.paste(before: false, count: 2)]
+    var failures: [String] = []
+    for caret in boundaries + [text.utf16.count] {
+        for action in actions {
+            let input = PlannerInput(
+                window: text, selection: caret..<caret, action: action,
+                clipboard: Clipboard(text: "z\n"))
+            failures += differences(for: input, of: "\(action) at \(caret)")
+        }
+    }
+    #expect(failures.isEmpty, "\(failures.prefix(20).joined(separator: "\n"))")
+}

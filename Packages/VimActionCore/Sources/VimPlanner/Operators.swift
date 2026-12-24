@@ -76,7 +76,7 @@ extension TextWindow {
 
         // An exclusive motion that ends at the start of a line stops at the end of the line before. If it
         // also began in the indent, it takes whole lines.
-        if !linewise, !inclusive, try isLineStart(end), try lineStart(end) > lineStart(start) {
+        if !linewise, !inclusive, try isLineStart(end), try spansLines(start, end) {
             end -= 1
             if try isInIndent(start) {
                 linewise = true
@@ -91,7 +91,7 @@ extension TextWindow {
         if inclusive, try !isLineEnd(end) { limit += 1 }
 
         // A delete over several lines that would only leave a blank line takes the lines.
-        if !linewise, op == .delete, try lineStart(end) > lineStart(start), try isInIndent(start) {
+        if !linewise, op == .delete, try spansLines(start, end), try isInIndent(start) {
             var rest = limit
             while try isBlank(at: rest) { rest += 1 }
             if try isLineEnd(rest) { linewise = true }
@@ -102,9 +102,18 @@ extension TextWindow {
         }
 
         // Deleting from an empty line deletes nothing, unless there is more than one line.
-        if op == .delete, try isEmptyLine(at: start), try lineStart(end) == start { limit = start }
+        if op == .delete, try !spansLines(start, end), try isEmptyLine(at: start) { limit = start }
         start = min(start, limit)
         return try planCharacters(op, start..<limit)
+    }
+
+    /// Whether `end` is on a later line than `start`. Looks no further than the two, so that a long line
+    /// doesn't have to be in the window whole.
+    private func spansLines(_ start: Int, _ end: Int) throws -> Bool {
+        for position in start..<end {
+            if try isLineEnd(position) { return true }
+        }
+        return false
     }
 
     private func isInIndent(_ position: Int) throws -> Bool {
