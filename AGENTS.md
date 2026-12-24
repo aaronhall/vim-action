@@ -62,29 +62,66 @@ then.
 
 ## Local build and install
 
-**Ask the user before installing to `/Applications` or running `tccutil reset`.** The installed
-copy is the one they use day to day, and installing a rebuilt copy or resetting TCC revokes its
-Accessibility access, which only a human can re-grant in System Settings.
+**Never overwrite `/Applications/VimAction.app`.** That is where upstream's release
+(`dev.pilyang.VimAction`) lives, and the user may rely on it daily. Local builds go next to it, as
+`/Applications/VimAction Dev.app`.
+
+**Ask the user before installing, before quitting a running copy, and before running
+`tccutil reset`.** Replacing the dev build or resetting TCC can cost its Accessibility access, which
+only a human can re-grant in System Settings.
 
 The bundle ID is `dev.aaronhall.VimAction`. The Sparkle updater is never started in this fork:
 one switch, `AppUpdater.isEnabledInThisBuild` in `VimAction/AppUpdater.swift`, keeps it off, and
 all update UI is hidden while it is off.
 
 ```bash
-# Release build, ad-hoc signed (no Developer ID needed). build/ is gitignored.
+# Release build. build/ is gitignored.
 xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
-  -destination 'platform=macOS' -derivedDataPath build
+  -destination 'platform=macOS' -derivedDataPath build \
+  CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+  CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
 
-# Quit the running copy, replace it, and relaunch
-pkill -x VimAction
-rm -rf /Applications/VimAction.app
-ditto build/Build/Products/Release/VimAction.app /Applications/VimAction.app
-open /Applications/VimAction.app
+# Run only one VimAction at a time, since both would intercept the keyboard, and turn on "Launch at
+# login" in only one of them. Quit the dev build and the upstream release by path: the two share a
+# process name, so `pkill -x` can't tell them apart.
+pkill -f '/Applications/VimAction Dev\.app/Contents/MacOS/'
+pkill -f '/Applications/VimAction\.app/Contents/MacOS/'
+
+# Replace the dev build only, and launch it
+rm -rf '/Applications/VimAction Dev.app'
+ditto build/Build/Products/Release/VimAction.app '/Applications/VimAction Dev.app'
+open '/Applications/VimAction Dev.app'
 ```
 
-Ad-hoc signed builds lose their Accessibility grant on every rebuild; see the next section for
-the recovery. aaronhall/vim-action#22 tracks signing local builds with a stable identity so the
-grant survives.
+To go back to the upstream release, quit the dev build and open `/Applications/VimAction.app`. Both
+read and write the same `~/.config/vim-action`. Turn on "Launch at login" in only one of the two,
+or the next login starts both.
+
+The overrides apply only to the command they're typed on, so CI and fresh clones need no
+certificate:
+
+- `signing/local.entitlements` turns library validation off. Ad-hoc and self-signed code has no
+  team ID, so without it the hardened runtime stops the app from loading its own
+  `Sparkle.framework`, and the app doesn't launch. **Every local Release build needs it.**
+- `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO` leaves out `get-task-allow`, so a debugger can't attach
+  to the installed app.
+- The last line signs with a stable identity, which is what keeps the Accessibility grant across
+  rebuilds. Without the certificate, leave that line off to build ad-hoc.
+
+### One-time setup: a stable signing identity
+
+**Ask the user first; creating the certificate is theirs to do or approve.** In Keychain Access,
+choose Keychain Access > Certificate Assistant > Create a Certificate, name it
+`VimAction Local Signing`, keep the identity type "Self-Signed Root", and set the certificate type
+to "Code Signing". No Apple ID or developer account is involved. It expires after a year unless a
+longer validity is set under "Let me override defaults". The first build that uses it asks
+for access to the private key; choose "Always Allow", so later builds don't stop on that prompt.
+From then on, any program running as that user can sign with the certificate, including one that
+poses as VimAction to inherit its Accessibility grant, so keep the certificate on this Mac only.
+
+The first install signed this way needs one last grant: reset the old entry (next section), launch
+the app and have the user grant access. Later builds signed with the same certificate keep it.
+Making a new certificate, even with the same name, loses the grant again.
 
 Xcode versions: CI pins Xcode 26.6. Newer local Xcode is fine: under Xcode 27 the test target
 shows some pre-existing warnings, which are not a regression. The app target stays at zero.
@@ -94,10 +131,11 @@ shows some pre-existing warnings, which are not a regression. The app target sta
 The app asks for **Accessibility only** at runtime through TCC (no Input Monitoring; App Sandbox
 is off).
 
-With an ad-hoc signed build, **every rebuild changes the code signature's hash (cdhash), which
-invalidates the existing TCC grant.** The checkbox in System Settings can still look on, but it
-belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar glyph shows
-`square.dashed`). To recover:
+A build signed with the [stable identity](#one-time-setup-a-stable-signing-identity) keeps its grant
+across rebuilds. With an ad-hoc signed build, **every rebuild changes the code signature's hash
+(cdhash), which invalidates the existing TCC grant.** The checkbox in System Settings can still look
+on, but it belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar glyph
+shows `square.dashed`). To recover:
 
 ```bash
 # Ask the user first. Reset the stale TCC entry, then launch the app and have the user grant

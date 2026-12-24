@@ -28,7 +28,7 @@ This fork publishes no releases, no Homebrew cask, and no Developer ID-signed or
 
 **Requirements.** The app runs on macOS 14 or later (its deployment target), but you cannot build it on that Mac. Building needs Xcode 26 or later, the first release with Swift 6.2, which the engine package requires (`swift-tools-version: 6.2`), and Xcode 26 requires a Mac running macOS Sequoia 15.6 or later. CI builds with Xcode 26.6 on macOS 26, and the fork's author uses Xcode 27.2. `xcodebuild` needs the full Xcode app selected, not only the Command Line Tools: `xcode-select -p` should print a path inside `Xcode.app`.
 
-**Upstream's app has the same file name.** Upstream's build is also `VimAction.app`, so the install step below replaces an upstream copy in `/Applications`. To keep upstream, move it somewhere else first. Quit whichever VimAction is running before you install.
+**Upstream's app has the same file name.** Upstream's build is also `VimAction.app`, so the steps below install this fork next to it, as `/Applications/VimAction Dev.app`. Don't copy a local build over `/Applications/VimAction.app`. Run only one of the two at a time, since both would intercept your keyboard; they share `~/.config/vim-action`. Turn on "Launch at login" in only one of them, or the next login starts both.
 
 ```sh
 git clone https://github.com/aaronhall/vim-action.git
@@ -37,14 +37,17 @@ cd vim-action
 # Build an ad-hoc signed Release build into ./build
 xcodebuild build -project VimAction.xcodeproj -scheme VimAction \
   -configuration Release -destination 'platform=macOS' \
-  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO
+  -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO
 
-# Install it. Quit VimAction first (menu bar icon → Quit VimAction) and remove
-# any old copy: cp -R would otherwise merge into the existing bundle.
-rm -rf /Applications/VimAction.app
-cp -R build/Build/Products/Release/VimAction.app /Applications/
-open /Applications/VimAction.app
+# Install it. Quit any running VimAction first (menu bar icon → Quit VimAction) and remove
+# the old dev copy: cp -R would otherwise merge into the existing bundle.
+rm -rf '/Applications/VimAction Dev.app'
+cp -R build/Build/Products/Release/VimAction.app '/Applications/VimAction Dev.app'
+open '/Applications/VimAction Dev.app'
 ```
+
+`signing/local.entitlements` lets the app load its bundled Sparkle framework; without it, a Release build doesn't launch.
 
 **Accessibility permission and rebuilds.** The app's bundle identifier is `dev.aaronhall.VimAction`. Upstream's build is a separate app with its own bundle identifier and its own Accessibility entry, so its grant does not carry over. An ad-hoc signed build has a different code identity every time you rebuild it, so macOS drops the Accessibility grant it gave the previous build: the menu bar icon shows the "not running" state, and the menu bar menu shows "⚠ Accessibility permission required" with a *Grant Permission…* item. If re-enabling the toggle in *System Settings → Privacy & Security → Accessibility* does not fix it, clear the stale entry:
 
@@ -53,6 +56,8 @@ tccutil reset Accessibility dev.aaronhall.VimAction
 ```
 
 Then grant the permission again through the menu bar menu's *Grant Permission…* (or *Settings → General → Request Permission…*).
+
+To keep the permission across rebuilds, sign your builds with a certificate of your own: see [Keeping the permission across rebuilds](CONTRIBUTING.md#keeping-the-permission-across-rebuilds).
 
 The app does not update itself. To upgrade, quit the app, then pull, rebuild, and repeat the `rm -rf` and `cp -R` steps above.
 

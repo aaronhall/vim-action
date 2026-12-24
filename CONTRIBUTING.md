@@ -36,6 +36,36 @@ tccutil reset Accessibility dev.aaronhall.VimAction
 
 and re-grant in System Settings.
 
+### Keeping the permission across rebuilds
+
+Sign your local builds with a certificate of your own. You set it up once, and no Apple ID or developer account is needed.
+
+1. In Keychain Access, choose Keychain Access > Certificate Assistant > Create a Certificate. Name it `VimAction Local Signing`, keep the identity type "Self-Signed Root", and set the certificate type to "Code Signing". It expires after a year unless you tick "Let me override defaults" and set a longer validity.
+2. Build with the local signing settings, and choose "Always Allow" when macOS asks to use the key:
+
+   ```sh
+   xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
+     -destination 'platform=macOS' -derivedDataPath build \
+     CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+     CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
+   ```
+
+3. Quit any running VimAction, then install the build next to the upstream release, under its own name:
+
+   ```sh
+   rm -rf '/Applications/VimAction Dev.app'
+   ditto build/Build/Products/Release/VimAction.app '/Applications/VimAction Dev.app'
+   open '/Applications/VimAction Dev.app'
+   ```
+
+   Never copy a local build over `/Applications/VimAction.app`: that is where upstream's release lives. Run only one of the two at a time, and turn on "Launch at login" in only one of them, or the next login starts both. They share `~/.config/vim-action`.
+
+4. Grant access in System Settings. If an earlier build left a stale entry there, run the `tccutil reset` command above first. Later builds signed the same way keep the grant.
+
+Without the certificate, leave off the last line of the command to get an ad-hoc build. Keep `signing/local.entitlements` in either case: without it a Release build can't load its bundled Sparkle framework and doesn't launch.
+
+Any program running as you can sign with a certificate you have set to "Always Allow", including one that poses as VimAction to inherit its permission, so keep it on your own Mac.
+
 ## Before you add a keybinding
 
 VimAction intercepts every keystroke system-wide, so small changes have an outsized blast radius, and the Vim vocabulary is deliberately curated. [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md) lists what already works, what is planned, and what is intentionally out of scope — check it before proposing a new motion, operator, or text object.
