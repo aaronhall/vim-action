@@ -36,14 +36,14 @@ let globalConfigFixtures: [GlobalConfigFixture] = [
     // Nothing after `apps:` is the everyday look of a file being edited, so it is quietly treated as absent.
     fixture("apps null section", "apps:"),
     fixture(
-        "an unknown top-level key ignores only that entry — forward compatibility for M5 fields written ahead",
+        "an unknown top-level key ignores only that entry — forward compatibility for fields written ahead",
         """
-        strategy: auto
+        theme: dark
         apps:
           com.a: true
         """,
         apps: ["com.a": true],
-        warnings: [warning("strategy", .unknownKey)]
+        warnings: [warning("theme", .unknownKey)]
     ),
     fixture(
         "a non-bool value ignores only that entry — siblings survive",

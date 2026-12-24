@@ -2,7 +2,7 @@
 
 System-wide Vim keybindings for macOS. This document is the reference for what VimAction supports today and what is planned — it describes the *vocabulary* (which keys mean what), not the implementation, and not the implementation order.
 
-> **Development status note.** VimAction is under active development. Everything marked ✅ below is interpreted by the engine **and executed end-to-end** inside apps. Execution either delegates to each app's native editing commands or runs through the Accessibility API where the app supports it, so the exact result of an action can still vary between apps.
+> **VimAction is being rebuilt, and `main` can't edit text yet.** The tables below describe the target and are being re-verified. ✅ marks vocabulary that is part of that target and was carried out by the editing code now being replaced; it does not mean that `main` does it today.
 
 > **Status legend**
 >
@@ -73,7 +73,7 @@ Reading a few examples:
 | `d3w` / `3dw` / `2d3w` | Delete 3 (or 2×3 = 6) words — counts multiply |
 | `dd` / `3dd` | Delete line(s) — doubling the operator targets whole lines |
 | `diw` | Delete inner word (cursor can be anywhere in the word) |
-| `ci"` | Change inside the surrounding `"…"` quotes, then enter Insert |
+| `ci"` | Change inside the surrounding `"…"` quotes, then enter Insert (📅 planned) |
 | `dgg` / `dG` | Delete whole lines from the cursor to the document start / end |
 
 An invalid sequence (e.g. `dq`) is discarded silently, like in Vim. `c` always finishes by entering Insert mode (`cc`, `c$`, `ciw`, `s`, `S`, …).
@@ -91,9 +91,10 @@ Each cell answers: can this operator take this target?
 | `j` `k` (whole lines, relative) | ✅ | ✅ | ✅ |
 | `gg` `G` (whole lines, to document start/end) | ✅ | ✅ | ✅ |
 | Doubled key `dd` `cc` `yy` (whole lines) | ✅ | ✅ | ✅ |
-| `iw` / `aw` (word text object) | ✅ | ✅ | ✅ |
-| `i"` `i'` `` i` `` / `a…` (quote text objects) | ✅ | ✅ | ✅ |
-| `i(` `i[` `i{` `i<` / `a…` (pair text objects) | ✅ | ✅ | ✅ |
+| `iw` (inner word) | ✅ | ✅ | ✅ |
+| `aw` (a word) | 📅 | 📅 | 📅 |
+| `i"` `i'` `` i` `` / `a…` (quote text objects) | 📅 | 📅 | 📅 |
+| `i(` `i[` `i{` `i<` / `a…` (pair text objects) | 📅 | 📅 | 📅 |
 
 **Count rules** (per row):
 
@@ -109,12 +110,14 @@ Text objects come after an operator plus `i` (inner) or `a` (around):
 
 | Key | Object | Status | Notes |
 |-----|--------|:------:|-------|
-| `w` | Word | ✅ | |
-| `"` `'` `` ` `` | Quoted string | ✅ | |
-| `(` `)` `b` | Parentheses | ✅ | Opening, closing, and alias keys are equivalent |
-| `[` `]` | Brackets | ✅ | |
-| `{` `}` `B` | Braces | ✅ | |
-| `<` `>` | Angle brackets | ✅ | |
+| `w` | Word | 🚧 | `iw` only; `aw` is planned |
+| `"` `'` `` ` `` | Quoted string | 📅 | |
+| `(` `)` `b` | Parentheses | 📅 | Opening, closing, and alias keys are equivalent |
+| `[` `]` | Brackets | 📅 | |
+| `{` `}` `B` | Braces | 📅 | |
+| `<` `>` | Angle brackets | 📅 | |
+
+The engine already reads every key in this table. `aw` and the quote and bracket objects were never carried out in an app, although this table used to mark them as supported.
 
 ## Visual Mode (char & line)
 

@@ -27,8 +27,8 @@ import Foundation
 ///
 /// Whether a closing window is the Settings window is decided by **identity with the window the
 /// Settings view handed over itself** — not by a predicate such as "a titled non-panel is the
-/// Settings window". Sparkle shows 'Checking for updates…' (`SUStatusController`) and the update
-/// alert (`SUUpdateAlert`) as plain titled `NSWindow`s, so with a predicate the icon would go away
+/// Settings window". Any other plain titled `NSWindow` the app shows
+/// (a dialog from a framework, say) would pass such a predicate, so the icon would go away
 /// when one of those closes while the Settings window is open — and since `onAppear` is the only
 /// re-promotion signal, it would not come back as long as the Settings window stays open. Nor is
 /// the window found by searching `NSApp.windows` with a predicate — a capture relying on window
@@ -63,7 +63,7 @@ final class DockIconController {
     /// `weak` so a closed window is not retained; if it never arrives and is `nil`, **no demotion
     /// happens**: keeping the icon is the fail-safe side (the icon vanishing while the Settings
     /// window is open is worse than the opposite, and a predicate fallback would bring back the
-    /// Sparkle window bug). Whether it ever fails to arrive shows up at once in dogfooding — the
+    /// other-window bug). Whether it ever fails to arrive shows up at once in dogfooding — the
     /// icon stays after the Settings window is closed.
     private weak var settingsWindow: NSWindow?
     /// The observer is removed in `deinit` (nonisolated), so these must be readable outside

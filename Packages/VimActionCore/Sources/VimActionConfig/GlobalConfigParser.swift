@@ -17,7 +17,7 @@ enum GlobalConfigParser {
 
         var apps: [String: Bool] = [:]
         forEachEntry(of: root, at: "", collector) { key, value, path in
-            guard key == "apps" else { return false }  // M5 fields such as strategy and per_element fold into this
+            guard key == "apps" else { return false }  // any other top-level key warns and is ignored
             forEachEntry(of: value, at: path, collector) { bundleID, value, path in
                 if let enabled = boolValue(of: value, at: path, collector) {
                     apps[bundleID] = enabled

@@ -39,9 +39,8 @@ final class FrontmostAppGate {
     /// The same value arriving twice gives the same result (idempotent), so a repeated notification does
     /// not throw the cache off.
     ///
-    /// Updating the bundle ID and pid **as one pair** is the contract: the verdict cache (`AXTrustProber`)
-    /// is keyed by pid, and the menu's "Strategy:" line looks up the verdict with this pid; updated
-    /// separately, the label (bundle) and the verdict (pid) could point at different apps.
+    /// Updating the bundle ID and pid **as one pair** is the contract: updated separately, the two could
+    /// name different apps.
     static func nonSelfTarget(
         bundleID: String?, processID: pid_t?, selfBundleID: String?,
         previous: (bundleID: String?, processID: pid_t?)
@@ -83,11 +82,10 @@ final class FrontmostAppGate {
     /// misbehave by carrying the disable along to another app.
     private(set) var lastNonSelfBundleID: String?
 
-    /// The pid **paired** with the cache above — used by the menu's verdict display (`AXTrustProber.verdict(for:)`
-    /// lookup). Why the menu does not just use the resolver's `observedProcessID` is this cache's reason to
-    /// exist: opening the menu makes VimAction frontmost, the resolver then observes its own pid, and the
-    /// target app's verdict is wrongly shown as "checking" (confirmed by the user in session 3 — a wording
-    /// addition to the menu display in the 20260813 demotion and observation decision).
+    /// The pid **paired** with the cache above. Nothing in the app reads it today. It is kept, with its
+    /// tests, because anything looked up by pid for the target app must use this pair and not the
+    /// resolver's `observedProcessID`: opening the menu makes VimAction frontmost, and the resolver
+    /// then observes its own pid.
     private(set) var lastNonSelfProcessID: pid_t?
 
     /// The set of disabled apps — sourced from the `apps` map in `config.yaml` (entries set to `false`),
@@ -171,7 +169,7 @@ final class FrontmostAppGate {
     func update(bundleID: String?, processID: pid_t? = nil) {
         // The non-self pair is updated **before** the dedupe guard — a relaunch of the same bundle ID (new pid)
         // is no change by `frontmostBundleID` and hits the guard; if the pair update were filtered with it, the
-        // menu's verdict lookup would be left on a dead pid. A true repeat notification (same bundle, same pid)
+        // pair would be left on a dead pid. A true repeat notification (same bundle, same pid)
         // derives idempotently, so the equality check below skips the assignment (@Observable fires only on real transitions).
         let target = Self.nonSelfTarget(
             bundleID: bundleID, processID: processID, selfBundleID: selfBundleID,

@@ -3,18 +3,15 @@
 /// **Returned as a value, not logged** — this package knows nothing of os.log; logging is the consumer's (the app's) job.
 public struct ConfigWarning: Hashable, Sendable {
     public enum Kind: Hashable, Sendable {
-        /// A key not in the schema. Unknown motion and action names land here too — `path` says which.
-        /// Remaining M5 fields (`per_element`) written ahead of time also fold into this path (forward compatibility).
+        /// A key not in the schema.
         case unknownKey
-        /// Type mismatch, out of range, or empty sequence. The associated value is the offending original text.
+        /// Type mismatch. The associated value is the offending original text.
         case invalidValue(String)
-        /// Failed to parse a `[modifier-]key` token. The associated value is the original token (`Cmd-Down`, etc.).
-        case invalidKeyStroke(String)
     }
 
     /// Path of the file the warning came from.
     public let file: String
-    /// Entry path — `apps.com.foo`, `scroll.half_page_lines`, `motions.document_end[1]`.
+    /// Entry path — `apps`, `apps.com.foo`.
     /// An empty string means the file's top level.
     public let path: String
     public let kind: Kind

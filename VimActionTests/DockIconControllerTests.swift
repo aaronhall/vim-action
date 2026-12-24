@@ -9,7 +9,7 @@ import Testing
 @testable import VimAction
 
 /// A stand-in for the Settings window. The same helper also stands in for "a window other than the
-/// one held", such as Sparkle's 'Checking for updates…' window — the check is identity, not a window
+/// one held", such as some other titled dialog — the check is identity, not a window
 /// property, so the look does not matter.
 /// Notifications are posted directly, so the window is never shown on screen.
 @MainActor
@@ -81,8 +81,7 @@ struct DockIconControllerTests {
         #expect(recorder.activateCount == 1)
     }
 
-    /// Sparkle's 'Checking for updates…' (`SUStatusController`), the update alert (`SUUpdateAlert`) or the
-    /// 'Reload Config' failure panel closing while the Settings window stays open — not the held window,
+    /// Another titled dialog or the 'Reload Config' failure panel closing while the Settings window stays open — not the held window,
     /// so the icon must not go away. `onAppear` is the only re-promotion signal, so if it went away here
     /// it would not come back for as long as the Settings window is open.
     @Test("Closing another window keeps the Dock icon")
@@ -122,7 +121,7 @@ struct DockIconControllerTests {
     }
 
     /// The direction when no window was handed over — promote, but never demote whichever window closes.
-    /// Keeping the icon is the fail-safe side (a predicate fallback would bring back the Sparkle window bug).
+    /// Keeping the icon is the fail-safe side (a predicate fallback would bring back the other-window bug).
     @Test("Without a handed-over Settings window, no demotion")
     func missingConnectionNeverDemotes() {
         let recorder = PolicyRecorder()

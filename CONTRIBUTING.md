@@ -28,7 +28,7 @@ The `-only-testing:VimActionTests` filter matters: the `VimAction` scheme also c
 
 CI runs on every pull request: the engine tests, an unsigned app build, and a second unsigned build with `MACOSX_DEPLOYMENT_TARGET=14.0` that checks the app still builds for macOS 14.0. It does **not** run the app unit tests, so run those locally before opening a PR.
 
-Running the app needs the Accessibility permission. With default ad-hoc signing, every rebuild changes the code signature and silently invalidates the previous grant; if motions stop working after a rebuild, run
+Running the app needs the Accessibility permission. With default ad-hoc signing, every rebuild changes the code signature and silently invalidates the previous grant; if the menu bar icon shows the not-running state after a rebuild, run
 
 ```sh
 tccutil reset Accessibility dev.aaronhall.VimAction
@@ -46,7 +46,7 @@ Sign your local builds with a certificate of your own. You set it up once, and n
    ```sh
    xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
      -destination 'platform=macOS' -derivedDataPath build \
-     CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+     CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
      CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
    ```
 
@@ -62,13 +62,13 @@ Sign your local builds with a certificate of your own. You set it up once, and n
 
 4. Grant access in System Settings. If an earlier build left a stale entry there, run the `tccutil reset` command above first. Later builds signed the same way keep the grant.
 
-Without the certificate, leave off the last line of the command to get an ad-hoc build. Keep `signing/local.entitlements` in either case: without it a Release build can't load its bundled Sparkle framework and doesn't launch.
+Without the certificate, leave off the last line of the command to get an ad-hoc build.
 
 Any program running as you can sign with a certificate you have set to "Always Allow", including one that poses as VimAction to inherit its permission, so keep it on your own Mac.
 
 ## Before you add a keybinding
 
-VimAction intercepts every keystroke system-wide, so small changes have an outsized blast radius, and the Vim vocabulary is deliberately curated. [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md) lists what already works, what is planned, and what is intentionally out of scope — check it before proposing a new motion, operator, or text object.
+VimAction intercepts every keystroke system-wide, so small changes have an outsized blast radius, and the Vim vocabulary is deliberately curated. [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md) lists the target vocabulary, what is planned, and what is intentionally out of scope — check it before proposing a new motion, operator, or text object.
 
 ## Conventions
 

@@ -40,10 +40,7 @@ struct VimActionApp: App {
             // a log is not enough for `ConfigError`: a wholly invalid config.yaml = every off app turned on).
             // Load errors at startup do not pop up — a modal just for launching the app is intrusive,
             // and the persistent status line is sure to be seen the next time the menu opens.
-            Text(
-                configStatusText(
-                    profileCount: appState.configStore.resolvedProfiles.count,
-                    errors: appState.configStore.errors))
+            Text(configStatusText(errors: appState.configStore.errors))
             Button("Reload Config") {
                 guard !appState.reloadConfig() else { return }
                 // Only failures get an alert — the menu closes right after the click, so the alert does
@@ -66,14 +63,9 @@ struct VimActionApp: App {
             // Frontmost-app convenience features — every config entry point is a bundle id, and these remove
             // the friction of looking one up. They live in the menu bar because the target is "the app I was
             // just using", and the round trip to the Settings window is itself the friction this removes.
-            // The scaffold only creates missing files, so it does not conflict with the no-reserialization rule.
             // The target is the non-self cache, so it holds even though opening the menu makes this app frontmost.
             if let bundleID = appState.frontmostTargetBundleID {
                 Text("Frontmost: \(bundleID)")
-                // That app's execution strategy verdict — since auto became the default, the minimal
-                // diagnostic for "what is this app running on right now?". The verdict cache and the gate are
-                // @Observable, so verdict transitions and app switches update this line even while the menu is open.
-                Text(appState.strategyStatusLine(for: bundleID))
                 // The main flow in real use — without it, "turn Vim off in this app" is a 7-step round
                 // trip through an editor. The state still has one source, config.yaml (the checkmark is
                 // derived from the loaded snapshot), and a click edits only that line of that file.
@@ -90,20 +82,12 @@ struct VimActionApp: App {
                 // In an error state the store refuses writes — show that before the click.
                 .disabled(!appState.configStore.errors.isEmpty)
                 Button("Copy Bundle ID") { Clipboard.write(bundleID) }
-                // Ask for the file's existence every time so the title matches the facts — one fileExists
-                // per menu body evaluation, and that evaluation runs only on observation invalidation such as app switches.
-                Button(appState.hasProfile(for: bundleID) ? "Open Profile" : "Create Profile") {
-                    appState.openProfile(for: bundleID)
-                }
             } else {
                 Text("Frontmost: unknown")
             }
             Divider()
             SettingsLink {
                 Text("Preferences…")
-            }
-            if let updater = appState.updater {
-                CheckForUpdatesView(updater: updater)
             }
             Divider()
             Button("Quit VimAction") {

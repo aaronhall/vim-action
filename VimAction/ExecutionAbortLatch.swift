@@ -45,7 +45,7 @@ nonisolated final class ExecutionAbortLatch: Sendable {
         generation.withLock { $0 += 1 }
     }
 
-    /// Whether this run is still the latest. The adapter asks between chunks.
+    /// Whether this run is still the latest. Whatever is posting asks between chunks.
     func isCurrent(_ run: UInt64) -> Bool {
         generation.withLock { $0 == run }
     }

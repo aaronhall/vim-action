@@ -3,15 +3,13 @@
 //  VimAction
 //
 
-import Sparkle
 import SwiftUI
 import VimActionConfig
 
-/// Settings window tabs. Separates four things of different nature — what you look at often
-/// (per-app config access), what you look at once (permissions), on-screen taste (the on-screen
-/// indicator), and reference (version and links).
+/// Settings window tabs. Separates three things of different nature — what you look at often
+/// (per-app config access), what you look at once (permissions) and reference (version and links).
 private enum SettingsTab: Hashable {
-    case general, indicator, apps, about
+    case general, apps, about
 }
 
 /// The Settings window. Only switches tabs; each tab owns its content.
@@ -35,13 +33,10 @@ struct SettingsView: View {
             GeneralTab(appState: appState)
                 .tabItem { Label("General", systemImage: "gearshape") }
                 .tag(SettingsTab.general)
-            IndicatorTab(appState: appState)
-                .tabItem { Label("Indicator", systemImage: "text.cursor") }
-                .tag(SettingsTab.indicator)
             AppsTab(appState: appState)
                 .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
                 .tag(SettingsTab.apps)
-            AboutTab(updater: appState.updater)
+            AboutTab()
                 .tabItem { Label("About", systemImage: "info.circle") }
                 .tag(SettingsTab.about)
         }
@@ -134,14 +129,6 @@ private struct GeneralTab: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             }
-            if let updater = appState.updater {
-                Section("Updates") {
-                    UpdaterSettingsToggle(updater: updater)
-                    Text("VimAction periodically checks GitHub for new versions and always asks before installing.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
             if appState.permissionMonitor.isTrusted { permissionSection }
             Section {
                 // No reason to look at this in normal operation; it is needed only when something
@@ -198,106 +185,6 @@ private extension GeneralTab {
     }
 }
 
-/// On-screen mode indicator — on/off, when it shows, and the form of the persistent display. It is
-/// a different kind of thing from system behavior (login and escape in General), hence a separate
-/// tab; more appearance options go in this tab.
-private struct IndicatorTab: View {
-    let appState: AppState
-
-    var body: some View {
-        @Bindable var modeIndicator = appState.modeIndicator
-        Form {
-            Section {
-                // The controller property (didSet) handles the value, persistence and display — the
-                // view only binds.
-                Toggle("Show on-screen mode indicator", isOn: $modeIndicator.isEnabled)
-                Text("A label flashes near the caret (or the focused field) whenever the mode changes.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                // Persistent display on/off — the same ownership model as the toggle (controller
-                // property didSet). An opt-out for users who find the persistent display noisy; on
-                // by default. Disabled when the indicator is off, since there is nothing to choose.
-                Picker("Show", selection: $modeIndicator.isPersistentEnabled) {
-                    Text("Only when the mode changes").tag(false)
-                    Text("Also while in Normal or Visual mode").tag(true)
-                }
-                .disabled(!modeIndicator.isEnabled)
-                // The form of the persistent display — same ownership model. Display text lives in
-                // the view like the tab's other items. Disabled when there is no persistent display
-                // (indicator off, or flash only), since there is no form to choose.
-                Picker("Indicator style", selection: $modeIndicator.style) {
-                    Text("Badge near the focused field").tag(ModeIndicatorPresentationStyle.badge)
-                    Text("Focused window border").tag(ModeIndicatorPresentationStyle.windowBorder)
-                    Text("Screen border").tag(ModeIndicatorPresentationStyle.screenBorder)
-                }
-                .disabled(!modeIndicator.isEnabled || !modeIndicator.isPersistentEnabled)
-                Text(
-                    "While you're in Normal or Visual mode, a small badge stays next to the field — or a colored frame surrounds the focused window or the whole screen, with the mode label in its top-right corner."
-                )
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            }
-            // Colors are a separate Section — above is "what shows and when", here is "in which
-            // color", a different axis. When the indicator is off there is no reason to pick any of
-            // the three, so the whole section is disabled.
-            Section("Colors") {
-                ColorPicker("Normal", selection: colorBinding(\.normalColor), supportsOpacity: true)
-                ColorPicker("Insert", selection: colorBinding(\.insertColor), supportsOpacity: true)
-                ColorPicker("Visual", selection: colorBinding(\.visualColor), supportsOpacity: true)
-                // Back to unset — the controller removes the keys and draws with the accent color
-                // again. Nothing to do if all three are already unset.
-                Button("Reset to system accent") {
-                    modeIndicator.normalColor = nil
-                    modeIndicator.insertColor = nil
-                    modeIndicator.visualColor = nil
-                }
-                .disabled(
-                    modeIndicator.normalColor == nil && modeIndicator.insertColor == nil
-                        && modeIndicator.visualColor == nil)
-                Text(
-                    "VISUAL and V-LINE share the Visual color. Insert mode has no persistent indicator, so its color only shows in the flash when you switch modes. The mode label stays fully opaque, so it still reads on a translucent background."
-                )
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            }
-            .disabled(!modeIndicator.isEnabled)
-        }
-        .formStyle(.grouped)
-    }
-
-    /// The effective color the Picker shows when unset — **the sRGB interpretation of the accent
-    /// color at that moment**.
-    private var accentColor: NSColor {
-        NSColor.controlAccentColor.usingColorSpace(.sRGB) ?? .controlAccentColor
-    }
-
-    /// The `ColorPicker` binding. get returns the effective color (user color ?? accent color); set
-    /// assigns to the controller property — persistence and display both belong to the controller,
-    /// and the view only carries the value.
-    ///
-    /// **Not assigning a value equal to the effective color is the contract**: the color panel sends
-    /// the current color back through set just by opening, and accepting it would freeze unset
-    /// (= the dynamic accent color) into a **snapshot** of the accent color, so changing the accent
-    /// color would no longer be followed and only the Reset button would light up. The comparison
-    /// uses hex strings — `NSColor` equality wobbles with color-space instances even for the same
-    /// color. Deliberately picking exactly the accent color while unset keeps it unset, but that is
-    /// not observable since the appearance is the same.
-    private func colorBinding(
-        _ keyPath: ReferenceWritableKeyPath<ModeIndicatorController, NSColor?>
-    ) -> Binding<Color> {
-        let controller = appState.modeIndicator
-        return Binding(
-            get: { Color(nsColor: controller[keyPath: keyPath] ?? accentColor) },
-            set: { picked in
-                let new = NSColor(picked)
-                let effective = controller[keyPath: keyPath] ?? accentColor
-                guard ModeIndicatorColor.hex(from: new) != ModeIndicatorColor.hex(from: effective)
-                else { return }
-                controller[keyPath: keyPath] = new
-            })
-    }
-}
-
 /// Config file status — **read-only.** The file owns config editing. The only thing the UI writes is
 /// the per-app toggle in the menu bar, and even that is a line edit of that app's line, not a
 /// re-serialization (20260809_settings-storage-boundary-and-ui-writes).
@@ -307,11 +194,7 @@ private struct AppsTab: View {
     var body: some View {
         Form {
             Section("Configuration") {
-                LabeledContent(
-                    "Status",
-                    value: configStatusText(
-                        profileCount: appState.configStore.resolvedProfiles.count,
-                        errors: appState.configStore.errors))
+                LabeledContent("Status", value: configStatusText(errors: appState.configStore.errors))
                 ForEach(appState.configStore.errors, id: \.self) { error in
                     Text("\((error.file as NSString).lastPathComponent) — \(error.message)")
                         .font(.footnote)
@@ -328,16 +211,12 @@ private struct AppsTab: View {
                     ScrollingValueList(
                         text: disabledAppsText(appState.configStore.disabledBundleIDs))
                 }
-                LabeledContent("Profiles") {
-                    ScrollingValueList(
-                        text: profilesText(appState.configStore.appliedSnapshot.profiles))
-                }
                 Button("Open config.yaml") { appState.openConfigFile() }
                 Button("Open Config Folder") {
                     NSWorkspace.shared.selectFile(
                         nil, inFileViewerRootedAtPath: ConfigPaths.directory)
                 }
-                Text("Edit the files directly, then use \"Reload Config\" in the menu bar to apply.")
+                Text("Edit the file directly, then use \"Reload Config\" in the menu bar to apply.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -346,10 +225,8 @@ private struct AppsTab: View {
     }
 }
 
-/// Version + update check + external links.
+/// Version + external links.
 private struct AboutTab: View {
-    let updater: SPUUpdater?
-
     /// The actual version in the bundle Info.plist (`CFBundleShortVersionString` = MARKETING_VERSION).
     /// Prevents hard-coded drift.
     private var appVersion: String {
@@ -360,9 +237,6 @@ private struct AboutTab: View {
         Form {
             Section("VimAction") {
                 LabeledContent("Version", value: appVersion)
-                if let updater {
-                    CheckForUpdatesView(updater: updater)
-                }
             }
             Section("Links") {
                 Link("GitHub Repository", destination: AboutLinks.repository)
@@ -403,8 +277,8 @@ func eventTapStatusText(status: EventTapController.Status, interceptionEnabled: 
     }
 }
 
-/// Bounds a value row that grows vertically with its item count (the disabled-app list, the
-/// profile list) to the height of its first few lines and scrolls the rest. Unbounded, a single
+/// Bounds a value row that grows vertically with its item count (the disabled-app list)
+/// to the height of its first few lines and scrolls the rest. Unbounded, a single
 /// row pushes the whole section away.
 ///
 /// Both reasons for taking the height from **a hidden template of the first lines** are
@@ -441,14 +315,6 @@ private struct ScrollingValueList: View {
 /// as `eventTapStatusText`).
 func disabledAppsText(_ bundleIDs: Set<String>) -> String {
     bundleIDs.isEmpty ? "None" : bundleIDs.sorted().joined(separator: "\n")
-}
-
-/// "Profiles" row text — shows the profile display name next to the bundle id.
-func profilesText(_ profiles: [String: AppProfile]) -> String {
-    guard !profiles.isEmpty else { return "None" }
-    return profiles.sorted { $0.key < $1.key }
-        .map { id, profile in profile.name.map { "\(id) (\($0))" } ?? id }
-        .joined(separator: "\n")
 }
 
 /// "Kill Switch" row text — shows at which point the safety tap is installed. A safety device

@@ -90,15 +90,6 @@ func forEachEntry(
     }
 }
 
-/// A string scalar. Warns and returns nil if not a scalar.
-func stringValue(of node: Node, at path: String, _ warnings: WarningCollector) -> String? {
-    guard case .scalar(let scalar) = node else {
-        warnings.warn(path, .invalidValue(describe(node)))
-        return nil
-    }
-    return scalar.string
-}
-
 /// A boolean. Uses YAML 1.1 resolution as is (`yes`/`no` are valid too).
 func boolValue(of node: Node, at path: String, _ warnings: WarningCollector) -> Bool? {
     guard let value = node.bool else {
@@ -106,46 +97,4 @@ func boolValue(of node: Node, at path: String, _ warnings: WarningCollector) -> 
         return nil
     }
     return value
-}
-
-/// An integer within range. Read directly from the original text, not `node.int`, so values like `20.5` or `true` do not slip through.
-func intValue(
-    of node: Node, at path: String, in range: ClosedRange<Int>, _ warnings: WarningCollector
-) -> Int? {
-    guard case .scalar(let scalar) = node, let value = Int(scalar.string), range.contains(value)
-    else {
-        warnings.warn(path, .invalidValue(describe(node)))
-        return nil
-    }
-    return value
-}
-
-/// A key stroke sequence. An empty array, a non-scalar element or a token failure all warn and **drop the whole entry** (nil) —
-/// building a half-right sequence would shake the mapper invariant "supported ⟹ non-empty sequence".
-func keyStrokes(of node: Node, at path: String, _ warnings: WarningCollector) -> [ConfigKeyStroke]?
-{
-    guard let sequence = node.sequence else {
-        warnings.warn(path, .invalidValue(describe(node)))
-        return nil
-    }
-    guard !sequence.isEmpty else {
-        // An empty array is not disable — the intent to turn something off must be stated explicitly with `disabled`.
-        warnings.warn(path, .invalidValue("[]"))
-        return nil
-    }
-
-    var strokes: [ConfigKeyStroke] = []
-    for (index, element) in sequence.enumerated() {
-        let elementPath = "\(path)[\(index)]"
-        guard case .scalar(let scalar) = element else {
-            warnings.warn(elementPath, .invalidValue(describe(element)))
-            return nil
-        }
-        guard let stroke = ConfigKeyStroke(token: scalar.string) else {
-            warnings.warn(elementPath, .invalidKeyStroke(scalar.string))
-            return nil
-        }
-        strokes.append(stroke)
-    }
-    return strokes
 }

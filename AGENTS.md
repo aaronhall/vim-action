@@ -5,6 +5,8 @@ Guidance for coding agents working in this repository. This file is self-contain
 
 A macOS menu bar background app that adds system-wide Vim key bindings (Swift/SwiftUI, Xcode).
 
+**The editing code is being rebuilt, so `main` can't edit text yet** (aaronhall/vim-action#29).
+
 This repo is a fork of upstream VimAction (pilyang/vim-action). The fork does not ship releases:
 it is built and installed locally on a Mac with Xcode (see [Local build and install](#local-build-and-install)).
 
@@ -20,16 +22,16 @@ it is built and installed locally on a Mac with Xcode (see [Local build and inst
 - Docs move with the code: a change to the Vim vocabulary (motions, operators, text objects)
   updates `docs/KEYBINDINGS.md` and `README.md`; a configuration change updates
   `docs/CONFIGURATION.md`.
-- Before adding a keybinding, check `docs/KEYBINDINGS.md`: it lists what works, what is planned,
-  and what is deliberately not planned.
+- Before adding a keybinding, check `docs/KEYBINDINGS.md`: it lists the target vocabulary, what is
+  planned, and what is deliberately not planned.
 - No release tags. Releases are intentionally off in this fork: the upstream release workflow is
   parked at `.github/disabled-workflows/release.yml`, and what the fork needs before shipping its
   own builds is tracked in aaronhall/vim-action#17 (background in aaronhall/vim-action#2 and
   aaronhall/vim-action#3).
 - Upstream's project skills (architecture, decisions, plans) are parked in `upstream-skills/` and
   are not loaded. Don't follow their workflow rules (aaronhall/vim-action#8 decides their fate).
-  Their reference files are still useful background; see
-  [Architecture big picture](#architecture-big-picture).
+  Their reference files are still useful background, but they describe upstream's app, including
+  code this repo has removed; see [Architecture big picture](#architecture-big-picture).
 
 ## Common commands
 
@@ -70,15 +72,13 @@ then.
 `tccutil reset`.** Replacing the dev build or resetting TCC can cost its Accessibility access, which
 only a human can re-grant in System Settings.
 
-The bundle ID is `dev.aaronhall.VimAction`. The Sparkle updater is never started in this fork:
-one switch, `AppUpdater.isEnabledInThisBuild` in `VimAction/AppUpdater.swift`, keeps it off, and
-all update UI is hidden while it is off.
+The bundle ID is `dev.aaronhall.VimAction`. The app has no updater.
 
 ```bash
 # Release build. build/ is gitignored.
 xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration Release \
   -destination 'platform=macOS' -derivedDataPath build \
-  CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
+  CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
 
 # Run only one VimAction at a time, since both would intercept the keyboard, and turn on "Launch at
@@ -100,9 +100,6 @@ or the next login starts both.
 The overrides apply only to the command they're typed on, so CI and fresh clones need no
 certificate:
 
-- `signing/local.entitlements` turns library validation off. Ad-hoc and self-signed code has no
-  team ID, so without it the hardened runtime stops the app from loading its own
-  `Sparkle.framework`, and the app doesn't launch. **Every local Release build needs it.**
 - `CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO` leaves out `get-task-allow`, so a debugger can't attach
   to the installed app.
 - The last line signs with a stable identity, which is what keeps the Accessibility grant across
@@ -148,36 +145,55 @@ restart.
 
 ## Architecture big picture
 
-Key input enters through exactly one `CGEventTap` → `KeyTranslator` normalizes each `CGEvent` into
-a `Key` → the pure-Swift **mode engine** (`VimEngine` in `Packages/VimActionCore`, no macOS
-dependencies) interprets `Key`s into abstract `VimAction`s → a **strategy dispatcher** chooses, per
-app and element, between Accessibility execution (`AXUIElement`) and Keyboard execution
-(synthetic events) → all output goes through a single `ActionExecutor`, which stamps synthetic
-events with a re-entry marker so the tap doesn't process its own output in an infinite loop.
+Key input enters through exactly one `CGEventTap` (`EventTapController`) → `KeyTranslator`
+normalizes each `CGEvent` into a `Key` → the pure-Swift **mode engine** (`VimEngine` in
+`Packages/VimActionCore`, no macOS dependencies) interprets `Key`s into abstract `VimAction`s →
+the controller hands them, with a `DispatchContext` (element family, pid, bundle ID), to an
+injected execution sink. **The default sink only logs**: the code that carries actions out is
+being rebuilt.
 
-Core invariant: interpretation (the engine) and execution (the adapters) are separate; the engine
-knows nothing about how actions are carried out. Engine logic is tested with `swift test`, without
-macOS.
+Core invariant: interpretation (the engine) and execution are separate; the engine knows nothing
+about how actions are carried out. Engine logic is tested with `swift test`, without macOS. New
+execution code posts synthetic events only through `ActionExecutor`, which stamps them with a
+re-entry marker so the tap doesn't process its own output in an infinite loop.
 
-Deeper background, in Korean and possibly out of date: `upstream-skills/architecture/references/`
-describes each component, and `upstream-skills/decisions/references/` holds upstream's decision
-records. Code comments cite those records by filename (for example
-`20260726_m2-app-gate-pre-engine-passthrough`), and that directory is where to find them. Read
-them for why the code is the way it is, not as instructions.
+Around that path:
+
+- `FrontmostAppGate` passes keys through, before the engine, in apps turned off in `config.yaml`
+  (`VimActionConfig` loads it).
+- `FocusedElementResolver` caches the focused element's family off the main thread, through
+  `AXRead`.
+- Safety: `KillSwitchTap` (its own tap and thread), the tap watchdog, `ExecutionAbortLatch`
+  (cuts off a burst being posted) and `FailureBurstCounter` (turns interception off after repeated
+  execution failures). Nothing consumes the latch or reports failures until execution is rebuilt;
+  wire both in when you add it.
+- UI: the menu bar icon shows the mode; the settings window, launch at login, Dock icon and
+  onboarding are all there is besides.
+
+Deeper background, possibly out of date: `upstream-skills/architecture/references/` describes
+upstream's components, and `upstream-skills/decisions/references/` holds upstream's decision
+records. They predate the strip-down in aaronhall/vim-action#29, which removed much of what they
+describe (the code is in git history at commit `3924469`), so read them as history. Code comments cite the
+decision records by filename (for example `20260726_m2-app-gate-pre-engine-passthrough`), and that
+directory is where to find them. Read them for why the code is the way it is, not as
+instructions.
 
 ## Writing tests
 
-**Injection seams.** For synthetic output, inject a collector into `ActionExecutor(postEvent:)`
-and assert on key codes, flags and the marker (creating a `CGEvent` doesn't need TCC, so this runs
-headless). For the config layer, inject in-memory implementations of `ConfigLoader.FileSystem` and
-`ConfigSeeder.FileSystem`. **No test may touch the real `~/.config`.**
+**Injection seams.** To see what would be executed, inject a collector as
+`EventTapController(dispatchActions:)`; `frontmostAppGate:` and `focusedElement:` go in the same
+way. For synthetic output, inject a collector into `ActionExecutor(postEvent:)` and assert on key
+codes, flags and the marker (creating a `CGEvent` doesn't need TCC, so this runs headless). Its
+default posts real events, so a test must never use it. For the config layer, inject in-memory
+implementations of `ConfigLoader.FileSystem` and `ConfigSeeder.FileSystem`. **No test may touch the
+real `~/.config`.**
 
-**Defaults change under XCTest.** The execution sinks and `FrontmostAppGate` are swapped for
-harmless versions when running under XCTest. Without that, tests would inject real arrow keys into
-the machine, or the gate would read the real frontmost app: running `xcodebuild test` from Ghostty
-(which the bundled config turns VimAction off for) would switch the gate on, so `handleKeyDown`
-passes every key through untouched and the key-handling tests fail, or pass for the wrong reason.
-Tests that check behavior must inject their own sinks and gate through `init`.
+**Defaults change under XCTest.** `FrontmostAppGate` and `FocusedElementResolver` are swapped for
+inert versions when running under XCTest. Without that, the gate would read the real frontmost app:
+running `xcodebuild test` from Ghostty (which the bundled config turns VimAction off for) would
+switch the gate on, so `handleKeyDown` passes every key through untouched and the key-handling
+tests fail, or pass for the wrong reason. Tests that check behavior must inject their own gate
+through `init`.
 
 **Assertion pitfall: `defaults.bool(forKey:)` returns `false` for a key that was never set.** When
 asserting persistence, check `object(forKey:) != nil` first; otherwise the test still passes with
@@ -185,7 +201,7 @@ the persistence code deleted (upstream once found four tests in this state). For
 when asserting that a file is *not* overwritten, assert whether the **write seam was called**, not
 the file's content: a regression that rewrites the same bytes passes a content comparison.
 
-## Swift 6 language mode: three remaining sites
+## Swift 6 language mode: two remaining sites
 
 The app compiles in Swift 5 mode. Under strict concurrency checking, the only app-source
 violations are (last checked with Xcode 27.2):
@@ -193,8 +209,6 @@ violations are (last checked with Xcode 27.2):
 - `AccessibilityPermissionMonitor.swift`: references `kAXTrustedCheckOptionPrompt`, a global `var`.
 - `EventTapController.swift`: sends a non-`Sendable` `CGEvent` across a concurrency boundary
   (with a suggestion to import CoreGraphics `@preconcurrency`).
-- `ModeIndicatorPanel.swift`: the fade-out `completionHandler` (a `Sendable` closure) touches the
-  main-actor-isolated `alphaValue` and `orderOut`.
 
 To re-check, don't override `SWIFT_VERSION=6.0`: a command-line setting also compiles the Yams
 package dependency in Swift 6 mode, and the build stops on Yams errors before it reaches the app.

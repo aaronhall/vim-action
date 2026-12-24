@@ -1,12 +1,11 @@
-/// **Copies** the bundled defaults into the user config directory **as initial values**.
+/// **Copies** the bundled default `config.yaml` into the user config directory **as the initial value**.
 ///
-/// The bundled defaults are not a layer underneath the user's files — they only fill in missing files, and **an existing
+/// The bundled default is not a layer underneath the user's file — it only fills in a missing file, and **an existing
 /// file is left as is without looking at its contents**. So the user can delete default entries rather than merely override them.
 ///
-/// The cost: later versions cannot update entries *inside* an existing file (newly added profile *files*
-/// still arrive through per-file seeding).
+/// The cost: later versions cannot update entries *inside* an existing file.
 ///
-/// Knows neither `Bundle` nor `FileManager` — the bundled content is injected as strings and writes go through a seam.
+/// Knows neither `Bundle` nor `FileManager` — the bundled content is injected as a string and writes go through a seam.
 public struct ConfigSeeder: Sendable {
     /// Write seam. Tests inject an in-memory implementation so the real `~/.config` is never touched.
     public struct FileSystem: Sendable {
@@ -35,40 +34,20 @@ public struct ConfigSeeder: Sendable {
     }
 
     private let configPath: String
-    private let profilesDirectory: String
     private let fileSystem: FileSystem
 
-    public init(configPath: String, profilesDirectory: String, fileSystem: FileSystem) {
+    public init(configPath: String, fileSystem: FileSystem) {
         self.configPath = configPath
-        self.profilesDirectory = profilesDirectory
         self.fileSystem = fileSystem
     }
 
-    /// Seeds the bundled content and returns the result per path. Logging is the consumer's job.
-    ///
-    /// - Parameters:
-    ///   - config: The bundled `config.yaml` content.
-    ///   - profiles: bundle-id → bundled profile YAML.
-    public func seed(config: String?, profiles: [String: String]) -> [String: Outcome] {
-        var outcomes: [String: Outcome] = [:]
-
-        if let config {
-            outcomes[configPath] = seedFile(at: configPath, contents: config)
-        }
-        for (bundleID, yaml) in profiles {
-            let path = "\(profilesDirectory)/\(bundleID).yaml"
-            outcomes[path] = seedFile(at: path, contents: yaml)
-        }
-
-        return outcomes
-    }
-
-    private func seedFile(at path: String, contents: String) -> Outcome {
-        guard !fileSystem.fileExists(path) else { return .skippedExisting }
-        guard let directory = Self.parentDirectory(of: path),
+    /// Seeds the bundled content if `config.yaml` is missing. Logging is the consumer's job.
+    public func seed(config: String) -> Outcome {
+        guard !fileSystem.fileExists(configPath) else { return .skippedExisting }
+        guard let directory = Self.parentDirectory(of: configPath),
             fileSystem.createDirectory(directory)
         else { return .failed }
-        return fileSystem.writeFile(path, contents) ? .written : .failed
+        return fileSystem.writeFile(configPath, config) ? .written : .failed
     }
 
     private static func parentDirectory(of path: String) -> String? {

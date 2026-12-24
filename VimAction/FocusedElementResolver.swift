@@ -8,17 +8,13 @@ import ApplicationServices
 import Foundation
 import os
 
-/// The element family the resolver reports — the adapter uses it to decide **whether to filter**.
-///
-/// The family does not diversify sequences: `.textField` uses **the same sequences** as `.textArea`
-/// (TextArea sequences converge naturally in single-line fields, and a dedicated branch would worsen `dd`
-/// in a multi-line search field into deleting everything whenever the role is misreported).
-/// The family actually separates only two things: `o`/`O` for `.textField` (avoiding Return = submit) and
-/// editing, Visual and command delegation for `.nonText`.
+/// The element family the resolver reports — what execution uses to decide **what is safe to run**.
+/// Two things depend on it: opening a line in a `.textField` (Return would submit) and editing outside
+/// text (`.nonText`, where a delete could remove a file).
 nonisolated enum ElementFamily: Sendable, CaseIterable {
-    /// Multi-line text. The reference family every sequence was designed for, and the **fallback**.
+    /// Multi-line text, and the **fallback**.
     case textArea
-    /// Single-line field. Editing is the same as `.textArea`; only `o`/`O` are filtered.
+    /// Single-line field.
     case textField
     /// An element reported as definitely non-text (a Finder list, etc.).
     case nonText
@@ -76,17 +72,10 @@ final class FocusedElementResolver {
     private nonisolated(unsafe) var axObserver: AXObserver?
     /// The observed app. Read requests go out only with this pid, so it is swapped along on a switch.
     ///
-    /// Reading is open because it is **the target of the dispatch path reader**: the callback carries this
-    /// value in `DispatchContext`, and the post queue grabs the focused element with that pid. It pairs with
-    /// the `family` from the same place, so the two can never point at different apps.
+    /// Reading is open because it names **the target of execution**: the callback carries this value in
+    /// `DispatchContext`, and whatever runs the actions grabs the focused element with that pid. It pairs
+    /// with the `family` from the same place, so the two can never point at different apps.
     private(set) var observedProcessID: pid_t?
-
-    /// The focused element, app or window may have moved — the re-anchor trigger for the on-screen indicator.
-    /// **Called only on main** (workspace notifications use `queue: .main`, the AX run loop source is on main).
-    ///
-    /// The resolver staying unaware of the indicator is the point: all it does here is announce "the
-    /// geometry changed", and what to draw and how is entirely the consumer's job (wired like `onModeChange`).
-    var onFocusGeometryChanged: (() -> Void)?
 
     /// `frontmostProcessID` is an `@autoclosure` as in `FrontmostAppGate` — tests supply the value without an
     /// `NSWorkspace` lookup. Injecting an isolated `NotificationCenter` as well avoids the live subscription.
@@ -106,11 +95,6 @@ final class FocusedElementResolver {
             // Delivered with queue: .main, so always on the main thread — the basis for assumeIsolated.
             MainActor.assumeIsolated {
                 self?.attach(to: app?.processIdentifier)
-                // Announce unconditionally **here, not inside** `attach`: `attach` returns early when the pid
-                // is the same, so the hook would not fire when returning to the same app after its window
-                // moved meanwhile. Here it also covers the path where the pid becomes nil (the target app
-                // quit) — the indicator then has nowhere to attach and hides itself.
-                self?.onFocusGeometryChanged?()
             }
         }
         attach(to: frontmostProcessID())
@@ -216,7 +200,7 @@ final class FocusedElementResolver {
     ///
     /// Taking only a pid is the point: no `AXUIElement` crosses the queue boundary, so no non-`Sendable` value
     /// ever crosses isolation (same rule as `ActionExecutor`'s CGEvent contract). Element lookup and timeout
-    /// are handled by `AXRead`, so they use the same constants as the dispatch path reader.
+    /// are handled by `AXRead`, so every AX path uses the same constants.
     private nonisolated static func readFamily(processID: pid_t) -> ElementFamily {
         guard let element = AXRead.focusedElement(ofProcess: processID) else {
             return .textArea
@@ -266,21 +250,6 @@ final class FocusedElementResolver {
             )
             return nil
         }
-        // Window move and resize are **for the on-screen indicator only** (the family cache is unchanged when
-        // a window moves). Registered on the app element, they are delivered for every window of that app,
-        // so there is no need to re-register per window. **Coming after the focused element registration and
-        // continuing on failure is the contract** — key dispatch depends on the family registration, and it
-        // must not be lost over a decorative badge.
-        for notification in [kAXWindowMovedNotification, kAXWindowResizedNotification] {
-            let windowStatus = AXObserverAddNotification(
-                observer, application, notification as CFString,
-                Unmanaged.passUnretained(resolver).toOpaque())
-            if windowStatus != .success {
-                Logger.eventTap.notice(
-                    "AXObserver window notification registration failed (pid \(processID, privacy: .public), \(notification as String, privacy: .public), AXError \(windowStatus.rawValue, privacy: .public)) — indicator cannot follow window moves"
-                )
-            }
-        }
         CFRunLoopAddSource(
             CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .defaultMode)
         return observer
@@ -293,33 +262,22 @@ final class FocusedElementResolver {
     }
 }
 
-/// `AXObserver` C callback — receives the signal that the focused element or window changed.
+/// `AXObserver` C callback — receives the signal that the focused element changed.
 ///
 /// Ignoring the passed `element` and re-reading by pid is intended: no non-`Sendable` value has to be
 /// passed to the queue, and a warm re-lookup measures under 1ms, so one round trip costs less than the
 /// alternative. `nonisolated` is required — the project's default isolation is MainActor, so left alone this
 /// function would be bound to MainActor, and an isolated function cannot be converted to a C function
 /// pointer (same reason as `eventTapCallback`).
-///
-/// **It branches on the notification name**: window move and resize change only geometry, so only the
-/// indicator hook is called and the family is not re-read — adding an AX round trip to the resolver's read
-/// queue on every window drag would delay the focus family cache that queue feeds. **The default for an
-/// unknown name being "both" is the contract**: whoever adds a notification later will not silently lose
-/// family updates.
 private nonisolated func focusedElementChanged(
     _ observer: AXObserver, _ element: AXUIElement, _ notification: CFString,
     _ refcon: UnsafeMutableRawPointer?
 ) {
     guard let refcon else { return }
     let resolver = Unmanaged<FocusedElementResolver>.fromOpaque(refcon).takeUnretainedValue()
-    let name = notification as String
-    let isWindowGeometry =
-        name == (kAXWindowMovedNotification as String)
-        || name == (kAXWindowResizedNotification as String)
     // The run loop source is attached to main, so this is always the main thread — the basis for
     // assumeIsolated (same pattern as `eventTapCallback`).
     MainActor.assumeIsolated {
-        if !isWindowGeometry { resolver.refresh() }
-        resolver.onFocusGeometryChanged?()
+        resolver.refresh()
     }
 }

@@ -7,8 +7,6 @@ import AppKit
 import Foundation
 import Observation
 import os
-import Sparkle
-import VimActionConfig
 import VimEngine
 
 /// Owner of the UI state the app shell observes and of the global components (permission monitor, event tap, config store).
@@ -25,35 +23,13 @@ final class AppState {
     /// AppState creates the gate itself and injects it into the controller — it needs a handle to push
     /// the disable set on config load and reload (the controller does not know the config layer).
     private let frontmostAppGate: FrontmostAppGate
-    /// The auto strategy probe — AppState creates and injects it for the same reason as the gate: config
-    /// reload needs a handle to clear the verdict cache (`20260813_auto-verdict-pid-lifetime-and-runtime-demotion.md`).
-    private let axTrustProber: AXTrustProber
     /// Shows the Dock icon only while the Settings window is open. `SettingsView.onAppear` reports the
     /// opening and the controller catches the closing itself via window notifications, so creation here,
     /// not `bootstrap`, is all the wiring there is.
     let dockIcon = DockIconController.forCurrentEnvironment()
-    /// The on-screen mode indicator. All its wiring sits behind `bootstrap()`'s XCTest guard, so it does
-    /// nothing in tests (with no inputs ever pushed, the display check is blocked entirely), and the overlay
-    /// panel is created only on first display. It is not `private` because the Settings General tab binds
-    /// its toggle.
-    let modeIndicator = ModeIndicatorController()
     /// Owner of the launch-at-login toggle. It stores no state and reflects the system registration
     /// directly, so the wiring is just creation and `refresh()` in the window-open hook (nothing for bootstrap).
     let launchAtLogin = LaunchAtLoginController()
-    /// Sparkle 자동 업데이트의 소유자. 생성만 하고 시동하지 않는다 — 시동은 bootstrap(XCTest
-    /// 가드 뒤)에서만. 테스트·프리뷰가 업데이트 확인 스케줄러를 돌리거나 네트워크로 appcast를
-    /// 조회하면 안 된다 (init은 IO 없음 관례와 동일). 이 빌드에서 업데이트를 켤지는 `AppUpdater`
-    /// 의 스위치 하나가 정한다.
-    private let appUpdater = AppUpdater()
-
-    /// Update handle used by the menu bar and Settings UI — the entry point for manual checks and the automatic check setting.
-    /// `nil`이면 업데이트가 꺼진 빌드이므로 업데이트 UI를 그리지 않는다.
-    var updater: SPUUpdater? { appUpdater.updater }
-
-    /// Display reconfiguration subscription (⑤). It shares the app's lifecycle so there is no removal path,
-    /// but dropping the token would leave the notification center holding a dead observer.
-    @ObservationIgnored private var screenParametersObserver: NSObjectProtocol?
-
     /// Whether the Settings window should be pushed up once at launch — consumed by the menu bar label
     /// (`MenuBarLabel`). `openSettings` is a SwiftUI environment action that cannot be called outside a
     /// view, so `bootstrap()` only raises the signal and a rendered view does the actual opening.
@@ -62,18 +38,9 @@ final class AppState {
     init() {
         let gate = FrontmostAppGate.forCurrentEnvironment()
         let store = ConfigStore()
-        let prober = AXTrustProber.forCurrentEnvironment()
         frontmostAppGate = gate
         configStore = store
-        axTrustProber = prober
-        let eventTap = EventTapController(
-            frontmostAppGate: gate,
-            axTrustProber: prober,
-            profileProvider: { [weak store] bundleID in
-                // A lookup arriving after the store is gone (= app teardown) — it means "no config layer",
-                // not "no profile", so `.empty` is right, not the bundled default strategy.
-                store?.resolvedProfile(for: bundleID) ?? .empty
-            })
+        let eventTap = EventTapController(frontmostAppGate: gate)
         self.eventTap = eventTap
         killSwitch = KillSwitchTap { eventTap.triggerKillSwitch() }
     }
@@ -114,73 +81,8 @@ final class AppState {
         if !permissionMonitor.isTrusted {
             permissionMonitor.startPollingUntilGranted()
         }
-        // On-screen indicator — all five triggers are wired here. Whether it shows is decided by **the same
-        // ladder** as the menu bar (`menuBarIndicator`), so the two displays have no room to disagree.
-        //
-        // ① Mode change (called in the tap callback's synchronous section — the hook only enqueues).
-        eventTap.onModeChange = { [weak self] in
-            guard let self else { return }
-            modeIndicator.modeDidChange(indicatorInputs)
-        }
-        // ② Focused element change, app activation, window move and resize (the resolver reports on main).
-        eventTap.onFocusGeometryChanged = { [weak self] in
-            self?.reanchorIndicator()
-        }
-        // ⑤ Display reconfiguration — resolution change, undocking, display rearrangement. A trigger the
-        // 1-second flash never had: the persistent badge survives those events, but its coordinates go stale.
-        screenParametersObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification, object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            // Delivered with queue: .main, so always on the main thread — the basis for assumeIsolated.
-            MainActor.assumeIsolated { self?.reanchorIndicator() }
-        }
-        // ③ Ladder change — the re-arm loop below is the only trigger.
-        trackIndicatorLadder()
-        // Start update checks — a side feature unrelated to the input pipeline, so it comes after the core (config, tap).
-        // 켜진 빌드에서만 시동한다: Info.plist의 SUFeedURL·SUPublicEDKey를 읽고, 자동 확인이
-        // 동의된 상태면 스케줄러가 돈다. 이 포크는 아직 자체 빌드를 내지 않아 꺼져 있다 —
-        // 켜기 전 할 일은 aaronhall/vim-action#2의 "To do when the fork ships its own builds".
-        appUpdater.startIfEnabled()
         needsOnboardingPresentation = shouldPresentOnboarding(
             isTrusted: permissionMonitor.isTrusted, defaults: .standard)
-    }
-
-    /// The one bundle of state the four indicator triggers push together — **the only place that reads the
-    /// ladder inputs.** The controller never queries the ladder itself, so the display check stays one pure function.
-    private var indicatorInputs: ModeIndicatorController.Inputs {
-        .init(
-            mode: eventTap.mode, indicator: menuBarIndicator,
-            processID: eventTap.observedProcessID)
-    }
-
-    /// Shared entry for ② and ⑤ — the anchor may have moved.
-    private func reanchorIndicator() {
-        modeIndicator.anchorDidChange(indicatorInputs)
-    }
-
-    /// ③ Ladder change trigger — tap failure, master off, kill switch, per-app disabled, Secure Input and
-    /// config reload have no hooks, but all their results fold into the single `menuBarIndicator`. So
-    /// **observe that and re-arm whenever it changes**.
-    ///
-    /// **The observation block producing only a value, with no side effects, is the contract**: calling a
-    /// controller method inside it would also track the controller's internal state (read-in-progress flags
-    /// and so on), and the loop would wake itself up every time a read finishes.
-    ///
-    /// `onChange` is called **in willSet**, so state read there is the old value, and on the kill switch path
-    /// it may be off main — so it only schedules a hop, and the re-arm reads the current value again.
-    /// Transitions between onChange and the re-arm are untracked and lost, but each re-arm **converges to the
-    /// current state**, so this is no problem (which is why `reconcile` must compare only with its own current
-    /// display, not with the previous event).
-    private func trackIndicatorLadder() {
-        let inputs = withObservationTracking {
-            indicatorInputs
-        } onChange: { [weak self] in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.trackIndicatorLadder() }
-            }
-        }
-        modeIndicator.stateDidChange(inputs)
     }
 
     /// The Settings window came on screen — if that was onboarding, finish it here. The check keys on the
@@ -207,51 +109,16 @@ final class AppState {
 
     /// Entry point for the menu's 'Reload Config' — a reload is complete only once the result reaches the gate.
     /// Returns false = a whole-file error exists (the previous valid config stays in effect) — the caller
-    /// (the menu) shows it to the user. Profiles need no push — dispatch looks up `configStore` on every key
-    /// (`profileProvider`).
+    /// (the menu) shows it to the user.
     func reloadConfig() -> Bool {
         let succeeded = configStore.reload()
         frontmostAppGate.update(disabledBundleIDs: configStore.disabledBundleIDs)
-        // Cleared whether or not the reload succeeded — even on failure (previous valid config kept) the user
-        // was in the middle of changing the config, so there is no ground to keep trusting old verdicts, and
-        // pending = keyboard is fully functional, so clearing is always the safe direction.
-        axTrustProber.clearVerdicts()
         return succeeded
     }
 
     /// The app the menu convenience features target — the **non-self cache**, not the frontmost cache.
     /// Opening the menu can itself make VimAction frontmost, so `frontmostBundleID` cannot be used.
     var frontmostTargetBundleID: String? { frontmostAppGate.lastNonSelfBundleID }
-
-    /// Whether the menu item title is 'Open Profile' or 'Create Profile'.
-    func hasProfile(for bundleID: String) -> Bool { configStore.hasProfile(for: bundleID) }
-
-    /// The menu's "Strategy:" line — folds the non-self frontmost app's (declared strategy, verdict) into
-    /// display text (the observation in architecture `auto-strategy-probe.md`).
-    ///
-    /// The pid comes from the gate's non-self pair (`lastNonSelfProcessID`) — updated as one pair from the
-    /// same notification as the `bundleID` the caller (the menu) passes, so the label and the verdict never
-    /// point at different apps. The verdict cache (`AXTrustProber`) and the gate are both `@Observable`, so
-    /// app switches and verdict transitions re-evaluate the menu body.
-    func strategyStatusLine(for bundleID: String) -> String {
-        strategyStatusText(
-            declared: configStore.resolvedProfile(for: bundleID).strategy,
-            verdict: axTrustProber.verdict(for: frontmostAppGate.lastNonSelfProcessID))
-    }
-
-    /// The menu's 'Open Profile' — if there is none, creates a comments-only scaffold and opens it.
-    /// Both failures have a fallback: a click must not become a silent no-op.
-    func openProfile(for bundleID: String) {
-        guard let path = configStore.prepareProfileFile(for: bundleID) else {
-            // The user has to know about a creation failure — report it the same way as a 'Reload Config' failure.
-            warn(
-                "Couldn't create the profile file",
-                "VimAction could not write \(configStore.profilePath(for: bundleID)).\n\nCheck the folder's permissions — details are in the log (category \"config\")."
-            )
-            return
-        }
-        openFile(at: path)
-    }
 
     /// The menu's 'Enable for This App' — edits only that app's entry in `config.yaml` and applies it at once.
     ///
@@ -323,31 +190,8 @@ final class AppState {
     var menuBarAccessibilityLabel: String { menuBarIndicator.accessibilityLabel }
 }
 
-/// Display text for the menu's "Strategy:" line — (declared strategy, verdict) → 3 states. A pure free
-/// function of the same kind as `configStatusText`, so it is table-tested.
-///
-/// The point is not to reuse `effectiveStrategy(_:verdict:)`: that fold turns both pending and untrusted
-/// into keyboard and cannot express "probing" — auto is the only place where the display splits three
-/// ways (exactly the fold rule that explicit strategies ignore the verdict).
-nonisolated func strategyStatusText(
-    declared: ProfileStrategy, verdict: AXTrustVerdict
-) -> String {
-    switch declared {
-    case .accessibility:
-        return "Strategy: AX"
-    case .keyboard:
-        return "Strategy: Keyboard"
-    case .auto:
-        switch verdict {
-        case .pending: return "Strategy: probing…"
-        case .trusted: return "Strategy: AX"
-        case .untrusted: return "Strategy: Keyboard"
-        }
-    }
-}
-
-/// `nonisolated` — all four are pure derivations, read outside isolation by the menu bar ladder
-/// (`MenuBarIndicator`) and the overlay display check.
+/// `nonisolated` — both are pure derivations, read outside isolation by the menu bar ladder
+/// (`MenuBarIndicator`).
 nonisolated extension Mode {
     /// SF Symbol name shown in the menu bar item. The macOS presentation lives only in the app layer
     /// (the engine's `Mode` knows nothing of the platform). fill is the "blocks keys or not" axis — blocking
@@ -369,24 +213,6 @@ nonisolated extension Mode {
         case .insert: "Insert"
         case .visualChar: "Visual"
         case .visualLine: "Visual Line"
-        }
-    }
-
-    /// Whether this mode keeps a persistent badge. **Every mode but Insert** — Insert is the default state,
-    /// the "just type" state, so a display there is noise, and for the badge to mean "you are in a risky mode
-    /// now" it must be absent in the default state (`20260914_mode-indicator-display-policy.md`).
-    /// The flash appears in every mode regardless — switch feedback is complete only when `i`, `a` and
-    /// `Esc` are all confirmed.
-    var showsPersistentBadge: Bool { self != .insert }
-
-    /// The label printed on the on-screen indicator pill. It differs from `displayName` because of width —
-    /// the pill appears next to the element, and "Visual Line" is long enough to cover the input field.
-    var overlayLabel: String {
-        switch self {
-        case .normal: "NORMAL"
-        case .insert: "INSERT"
-        case .visualChar: "VISUAL"
-        case .visualLine: "V-LINE"
         }
     }
 }

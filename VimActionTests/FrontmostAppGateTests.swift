@@ -113,8 +113,8 @@ struct FrontmostAppNonSelfCacheTests {
     }
 
     /// The key regression guard of this PR — keeps the `NSApp.activate` of a menu click or a reload failure alert
-    /// from wiping the target app info. The pid is kept as part of the same pair — the menu's "Strategy:" line
-    /// looks up the verdict with this pid.
+    /// from wiping the target app info. The pid is kept as part of the same pair, so the two never name
+    /// different apps.
     @Test("Activating self does not overwrite the non-self cache")
     func selfActivationKeepsTarget() {
         let gate = makeGate(frontmost: "com.apple.TextEdit")

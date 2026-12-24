@@ -1,7 +1,7 @@
 /// The mode state machine. Takes a normalized `Key` and emits a handling decision and abstract actions.
 ///
 /// This type knows nothing of macOS — it makes no AX calls, synthesizes no key events and does not
-/// track the frontmost app. That logic belongs to the strategy dispatcher/adapters and must not come in here.
+/// track the frontmost app. That logic belongs to the execution layer and must not come in here.
 public struct VimEngine: Sendable {
     /// The partial command being accumulated in Normal mode (the only internal state besides the mode).
     /// A builder that fills the grammar slots of multi-key commands such as `3w`, `dd` and `diw`;
