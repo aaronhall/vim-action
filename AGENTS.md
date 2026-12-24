@@ -100,7 +100,8 @@ certificate:
 **Ask the user first; creating the certificate is theirs to do or approve.** In Keychain Access,
 choose Keychain Access > Certificate Assistant > Create a Certificate, name it
 `VimAction Local Signing`, keep the identity type "Self-Signed Root", and set the certificate type
-to "Code Signing". No Apple ID or developer account is involved. The first build that uses it asks
+to "Code Signing". No Apple ID or developer account is involved. It expires after a year unless a
+longer validity is set under "Let me override defaults". The first build that uses it asks
 for access to the private key; choose "Always Allow", so later builds don't stop on that prompt.
 From then on, any program running as that user can sign with the certificate, including one that
 poses as VimAction to inherit its Accessibility grant, so keep the certificate on this Mac only.

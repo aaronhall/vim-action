@@ -40,7 +40,7 @@ and re-grant in System Settings.
 
 Sign your local builds with a certificate of your own. You set it up once, and no Apple ID or developer account is needed.
 
-1. In Keychain Access, choose Keychain Access > Certificate Assistant > Create a Certificate. Name it `VimAction Local Signing`, keep the identity type "Self-Signed Root", and set the certificate type to "Code Signing".
+1. In Keychain Access, choose Keychain Access > Certificate Assistant > Create a Certificate. Name it `VimAction Local Signing`, keep the identity type "Self-Signed Root", and set the certificate type to "Code Signing". It expires after a year unless you tick "Let me override defaults" and set a longer validity.
 2. Build with the local signing settings, and choose "Always Allow" when macOS asks to use the key:
 
    ```sh
