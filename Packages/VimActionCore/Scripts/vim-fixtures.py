@@ -326,7 +326,11 @@ QUOTE_TEXTS = ["say Qhi youQ now", "a QbQ c QdQ  e", "QQ x Q Q", "no quotes", "l
 # O and C are the brackets.
 PAIR_TEXTS = ["x Oa bC y", "OaObCcC d", "OCz O C", "no pair", "a O b", "a C b Oc", "OObCCC",
               "f O\n  a\n  OC\nC z", "x\n  O\n    a\n  C", "O\nC", "O\n\n  C", "Oab\n  cdC",
-              "O\n a C\nb O c\nC", "a QOQ OCbC d\nOQ CQ c", "a\\OC OxC \\C", ""]
+              "O\n a C\nb O c\nC", "a QOQ OCbC d\nOQ CQ c", "a\\OC OxC \\C", "",
+              # A closing bracket in a character literal; a quote in one, which opens no string; an odd
+              # number of quotes, which then don't count; and an escaped backslash, which doesn't
+              # escape the bracket after it.
+              "Oa 'C' bC", "Oa 'Q' QCQ bC", "Oa Q C bC", r"Oa \\C bC"]
 
 
 def scopes(op, keys):
