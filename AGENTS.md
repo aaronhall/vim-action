@@ -62,9 +62,13 @@ then.
 
 ## Local build and install
 
-**Ask the user before installing to `/Applications` or running `tccutil reset`.** The installed
-copy is the one they use day to day, and installing a rebuilt copy or resetting TCC revokes its
-Accessibility access, which only a human can re-grant in System Settings.
+**Never overwrite `/Applications/VimAction.app`.** That is where upstream's release
+(`dev.pilyang.VimAction`) lives, and the user may rely on it daily. Local builds go next to it, as
+`/Applications/VimAction Dev.app`.
+
+**Ask the user before installing, before quitting a running copy, and before running
+`tccutil reset`.** Replacing the dev build or resetting TCC can cost its Accessibility access, which
+only a human can re-grant in System Settings.
 
 The bundle ID is `dev.aaronhall.VimAction`. The Sparkle updater is never started in this fork:
 one switch, `AppUpdater.isEnabledInThisBuild` in `VimAction/AppUpdater.swift`, keeps it off, and
@@ -77,12 +81,19 @@ xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration R
   CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
 
-# Quit the running copy, replace it, and relaunch
-pkill -x VimAction
-rm -rf /Applications/VimAction.app
-ditto build/Build/Products/Release/VimAction.app /Applications/VimAction.app
-open /Applications/VimAction.app
+# Run only one VimAction at a time, since both would intercept the keyboard. Quit the dev build
+# and the upstream release by path: the two share a process name, so `pkill -x` can't tell them apart.
+pkill -f '/Applications/VimAction Dev\.app/Contents/MacOS/'
+pkill -f '/Applications/VimAction\.app/Contents/MacOS/'
+
+# Replace the dev build only, and launch it
+rm -rf '/Applications/VimAction Dev.app'
+ditto build/Build/Products/Release/VimAction.app '/Applications/VimAction Dev.app'
+open '/Applications/VimAction Dev.app'
 ```
+
+To go back to the upstream release, quit the dev build and open `/Applications/VimAction.app`. Both
+read and write the same `~/.config/vim-action`.
 
 The overrides apply only to the command they're typed on, so CI and fresh clones need no
 certificate:

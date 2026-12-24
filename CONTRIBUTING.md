@@ -50,7 +50,17 @@ Sign your local builds with a certificate of your own. You set it up once, and n
      CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
    ```
 
-3. Copy `build/Build/Products/Release/VimAction.app` to `/Applications`, run the `tccutil reset` command above, launch the app and grant access in System Settings. Later builds signed the same way keep the grant.
+3. Quit any running VimAction, then install the build next to the upstream release, under its own name:
+
+   ```sh
+   rm -rf '/Applications/VimAction Dev.app'
+   ditto build/Build/Products/Release/VimAction.app '/Applications/VimAction Dev.app'
+   open '/Applications/VimAction Dev.app'
+   ```
+
+   Never copy a local build over `/Applications/VimAction.app`: that is where upstream's release lives. Run only one of the two at a time. They share `~/.config/vim-action`.
+
+4. Grant access in System Settings. If an earlier build left a stale entry there, run the `tccutil reset` command above first. Later builds signed the same way keep the grant.
 
 Without the certificate, leave off the last line of the command to get an ad-hoc build. Keep `signing/local.entitlements` in either case: without it a Release build can't load its bundled Sparkle framework and doesn't launch.
 
