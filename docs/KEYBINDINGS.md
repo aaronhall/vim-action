@@ -154,6 +154,7 @@ VimAction doesn't read the text, so it can't see where the cursor is. These foll
 - **First and last line.** `dk` on the first line and `dj` on the last still delete a line. `dgg` on the last line leaves that line, and `dG` leaves an empty one.
 - **Pasting the last line.** A line copied from the very end of the text has no newline, so `p` or `P` joins it to the line you paste it on. On the last line, `p` pastes whole lines above it.
 - **Wrapped text.** A "line" is a line on screen, so in wrapped text `dd` takes one row of a paragraph.
+- **Switching apps.** If another app comes to the front while a long command is still being sent, VimAction sends nothing more, so what it had selected stays selected in the first app. A panel that takes the keys without switching apps, such as Spotlight, isn't noticed.
 - **Keys the app treats differently.** An app that gives an arrow shortcut another meaning gets that meaning.
 
 ## Planned — v2+ backlog

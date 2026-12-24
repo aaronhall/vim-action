@@ -16,6 +16,9 @@ import VimEngine
 /// a file list can delete or undo something that isn't text. The moves that would take a browser back or
 /// forward (`0 ^ $ I A`) are `unsupported` there too, as are Visual mode, `aw` and the quote and bracket
 /// objects everywhere.
+///
+/// Keys go wherever the focus is, so it stops as soon as another app is frontmost. A panel that takes
+/// the keys without becoming the frontmost app, such as Spotlight, isn't noticed.
 nonisolated final class ShortcutExecutor: ActionPerforming {
     /// What is read from the clipboard, to decide how `p` pastes.
     struct PasteboardReader: Sendable {
@@ -42,6 +45,7 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
     private let commandKeyCodes: @Sendable () -> [Character: CGKeyCode]
     private let makeEvent: @Sendable (CGKeyCode, Bool) -> CGEvent?
     private let pause: @Sendable (Duration) -> Void
+    private let frontmostProcessID: @Sendable () -> pid_t?
 
     /// What the last cut or copy we sent put on the clipboard: its change count from just before, and how
     /// the text pastes. Some apps copy a whole line or block without a trailing newline, so guessing from
@@ -49,7 +53,8 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
     private let lastEdit = OSAllocatedUnfairLock<(changeCount: Int, wise: PasteWise)?>(initialState: nil)
 
     /// The parameters are for tests. `commandKeyCodes` says which keys type `z`, `x`, `c` and `v` in the
-    /// current keyboard layout, and `pause` blocks for a gap between keys.
+    /// current keyboard layout, `pause` blocks for a gap between keys, and `frontmostProcessID` is the app
+    /// that keys would reach now.
     init(
         poster: ActionExecutor = ActionExecutor(),
         pasteboard: PasteboardReader = .general,
@@ -57,37 +62,42 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
         makeEvent: @escaping @Sendable (CGKeyCode, Bool) -> CGEvent? = {
             CGEvent(keyboardEventSource: nil, virtualKey: $0, keyDown: $1)
         },
-        pause: @escaping @Sendable (Duration) -> Void = { Thread.sleep(forTimeInterval: $0 / .seconds(1)) }
+        pause: @escaping @Sendable (Duration) -> Void = { Thread.sleep(forTimeInterval: $0 / .seconds(1)) },
+        frontmostProcessID: @escaping @Sendable () -> pid_t? = {
+            NSWorkspace.shared.frontmostApplication?.processIdentifier
+        }
     ) {
         self.poster = poster
         self.pasteboard = pasteboard
         self.commandKeyCodes = commandKeyCodes
         self.makeEvent = makeEvent
         self.pause = pause
+        self.frontmostProcessID = frontmostProcessID
     }
 
     @concurrent
     func perform(_ action: VimAction, on target: FocusTarget) async -> ActionOutcome {
         let isInputBox = target.inputBox == .yes
+        let app = target.processID
         switch action {
         case .move(let motion, let count):
             let steps = ShortcutPlan.move(motion, count: count)
             guard isInputBox || !steps.contains(where: { ShortcutPlan.browserHistoryKeys.contains($0.key) })
             else { break }
-            return send(steps)
+            return send(steps, to: app)
 
         case .scroll(let extent, let forward, let count):
-            return send(ShortcutPlan.scroll(extent, forward: forward, count: count))
+            return send(ShortcutPlan.scroll(extent, forward: forward, count: count), to: app)
 
         case .edit(let op, let range):
             guard isInputBox, let steps = ShortcutPlan.edit(op, range) else { break }
-            return send(steps, spacedKeys: steps.count, wise: ShortcutPlan.wise(of: range, op))
+            return send(steps, to: app, spacedKeys: steps.count, wise: ShortcutPlan.wise(of: range, op))
 
         case .openLine(let above):
             // In a single-line field, even Shift-Return may submit.
             guard isInputBox, !target.isSingleLine else { break }
             let steps = ShortcutPlan.openLine(above: above)
-            return send(steps, spacedKeys: steps.count)
+            return send(steps, to: app, spacedKeys: steps.count)
 
         case .paste(let before, let count):
             guard isInputBox else { break }
@@ -95,15 +105,15 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
             let prefix = ShortcutPlan.pastePrefix(before: before, wise: wise)
             let pastes = Array(repeating: ShortcutStep.plain(ShortcutPlan.paste), count: count)
             // The first paste must not overtake the moves before it. Further pastes only repeat it.
-            return send(prefix + pastes, spacedKeys: prefix.count + 1)
+            return send(prefix + pastes, to: app, spacedKeys: prefix.count + 1)
 
         case .undo(let count):
             guard isInputBox else { break }
-            return send(Array(repeating: .plain(ShortcutPlan.undo), count: count))
+            return send(Array(repeating: .plain(ShortcutPlan.undo), count: count), to: app)
 
         case .redo(let count):
             guard isInputBox else { break }
-            return send(Array(repeating: .plain(ShortcutPlan.redo), count: count))
+            return send(Array(repeating: .plain(ShortcutPlan.redo), count: count), to: app)
 
         case .beginSelection, .switchSelectionWise, .extendSelection, .clearSelection:
             break
@@ -129,8 +139,10 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
     /// in bursts. `wise` is how the text a cut or copy takes will paste.
     ///
     /// Stops when the task is cancelled, collapsing a selection it has made so the next key can't replace it.
+    /// Also stops when `app` (`nil` if unknown) is no longer frontmost, and then sends nothing at all: a
+    /// collapse would reach the other app, not the selection.
     private func send(
-        _ steps: [ShortcutStep], spacedKeys: Int = 0, wise: PasteWise? = nil
+        _ steps: [ShortcutStep], to app: pid_t?, spacedKeys: Int = 0, wise: PasteWise? = nil
     ) -> ActionOutcome {
         // Every event is created before the first is sent, so a failure can't leave half an edit behind.
         let layout = commandKeyCodes()
@@ -158,6 +170,9 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
                 } else if index.isMultiple(of: Self.burstLength) {
                     pause(Self.burstGap)
                 }
+            }
+            if let app, frontmostProcessID() != app {
+                return .failed("another app got the focus")
             }
             if Task.isCancelled {
                 if hasSelection {

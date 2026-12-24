@@ -206,7 +206,12 @@ private final class Harness: Sendable {
         var layout: [Character: CGKeyCode] = ["z": 6, "x": 7, "c": 8, "v": 9]
         var cancelAfter: Int?
         var uncreatable: CGKeyCode?
+        var frontmost: pid_t? = Harness.app
+        var switchAfter: Int?
     }
+
+    /// The app the actions are meant for.
+    static let app: pid_t = 100
 
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -223,6 +228,13 @@ private final class Harness: Sendable {
     /// Cancels the running task once this many keys have been pressed.
     func cancel(afterKeys count: Int) {
         state.withLockUnchecked { $0.cancelAfter = count }
+    }
+
+    /// Brings another app to the front once this many keys have been pressed.
+    func switchApp(afterKeys count: Int) {
+        state.withLockUnchecked {
+            if count == 0 { $0.frontmost = Self.app + 1 } else { $0.switchAfter = count }
+        }
     }
 
     /// Makes creating an event for this key fail.
@@ -257,7 +269,8 @@ private final class Harness: Sendable {
                 guard keyCode != state.withLockUnchecked({ $0.uncreatable }) else { return nil }
                 return CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: keyDown)
             },
-            pause: { [self] duration in state.withLockUnchecked { $0.log.append(.pause(duration)) } })
+            pause: { [self] duration in state.withLockUnchecked { $0.log.append(.pause(duration)) } },
+            frontmostProcessID: { [self] in state.withLockUnchecked { $0.frontmost } })
     }
 
     private func record(_ event: CGEvent) {
@@ -268,6 +281,9 @@ private final class Harness: Sendable {
         let cancel = state.withLockUnchecked { state in
             state.events.append((isDown, stroke, SyntheticEventMarker.isMarked(event)))
             if isDown { state.log.append(.key(stroke)) }
+            if !isDown && state.events.count == state.switchAfter.map({ $0 * 2 }) {
+                state.frontmost = Self.app + 1
+            }
             // On the key-up, so the press that reaches the count is complete.
             return !isDown && state.events.count == state.cancelAfter.map { $0 * 2 }
         }
@@ -616,6 +632,40 @@ struct ShortcutExecutorBehaviorTests {
         _ = await run(action("P"), with: executor)
 
         #expect(harness.keys == [paste])
+    }
+
+    // MARK: Another app
+
+    private let target = FocusTarget(processID: Harness.app, inputBox: .yes)
+
+    @Test("Keys are sent while the app they are meant for is frontmost")
+    func sameApp() async {
+        let harness = Harness()
+
+        let outcome = await run(action("dd"), on: target, with: harness.executor())
+
+        #expect(outcome == .done)
+        #expect(harness.keys == [cmdLeft, shift(down), cut])
+    }
+
+    /// Nothing more means no collapse either: it would reach the other app.
+    @Test(
+        "Once another app is frontmost, nothing more is sent",
+        arguments: [
+            ("500x", 0, []),
+            ("500x", 3, times(3, shift(right))),
+            ("1000j", 10, times(10, down)),
+            ("yy", 3, [cmdLeft, shift(down), copy]),
+            ("20u", 2, [undo, undo]),
+        ] as [(String, Int, [KeyStroke])])
+    func appSwitch(_ keys: String, _ switchAfter: Int, _ sent: [KeyStroke]) async {
+        let harness = Harness()
+        harness.switchApp(afterKeys: switchAfter)
+
+        let outcome = await run(action(keys), on: target, with: harness.executor())
+
+        #expect(outcome == .failed("another app got the focus"))
+        #expect(harness.keys == sent)
     }
 
     @Test("An event that can't be created fails before anything is sent", arguments: ["dd", "yy"])
