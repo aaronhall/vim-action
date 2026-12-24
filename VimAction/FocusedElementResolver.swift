@@ -73,7 +73,7 @@ final class FocusedElementResolver {
     /// The observed app. Read requests go out only with this pid, so it is swapped along on a switch.
     ///
     /// Reading is open because it names **the target of execution**: the callback carries this value in
-    /// `DispatchContext`, and whatever runs the actions grabs the focused element with that pid. It pairs
+    /// `FocusTarget`, and whatever runs the actions grabs the focused element with that pid. It pairs
     /// with the `family` from the same place, so the two can never point at different apps.
     private(set) var observedProcessID: pid_t?
 

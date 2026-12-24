@@ -11,7 +11,7 @@ let deleteCharFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "x → delete over charRight ×1",
         startMode: .normal,
-        steps: [step(.char("x"), .replace([.edit(.delete, .motion(.charRight, count: 1))]))],
+        steps: [step(.char("x"), .perform(.edit(.delete, .motion(.charRight, count: 1))))],
         finalMode: .normal
     ),
     KeySequenceFixture(
@@ -19,7 +19,7 @@ let deleteCharFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("x"), .replace([.edit(.delete, .motion(.charRight, count: 3))])),
+            step(.char("x"), .perform(.edit(.delete, .motion(.charRight, count: 3)))),
         ],
         finalMode: .normal
     ),
@@ -28,8 +28,8 @@ let deleteCharFixtures: [KeySequenceFixture] = [
         "j after x is a single motion — the edit leaves no pending state",
         startMode: .normal,
         steps: [
-            step(.char("x"), .replace([.edit(.delete, .motion(.charRight, count: 1))])),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("x"), .perform(.edit(.delete, .motion(.charRight, count: 1)))),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -59,7 +59,7 @@ let deleteMotionFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("d"), .swallow),
-            step(.char(key), .replace([.edit(.delete, .motion(motion, count: 1))])),
+            step(.char(key), .perform(.edit(.delete, .motion(motion, count: 1)))),
         ],
         finalMode: .normal
     )
@@ -77,20 +77,20 @@ let lineEndShorthandFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "D → delete over lineEnd (same output as d$), Normal kept",
         startMode: .normal,
-        steps: [step(.char("D"), .replace([.edit(.delete, .motion(.lineEnd, count: 1))]))],
+        steps: [step(.char("D"), .perform(.edit(.delete, .motion(.lineEnd, count: 1))))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "C → change over lineEnd (same output as c$), transition to Insert",
         startMode: .normal,
-        steps: [step(.char("C"), .replace([.edit(.change, .motion(.lineEnd, count: 1))]))],
+        steps: [step(.char("C"), .perform(.edit(.change, .motion(.lineEnd, count: 1))))],
         finalMode: .insert
     ),
     // For yank, complete does not change the mode, so Normal is kept (like D, unlike C).
     KeySequenceFixture(
         "Y → yank over lineEnd (same output as y$), Normal kept",
         startMode: .normal,
-        steps: [step(.char("Y"), .replace([.edit(.yank, .motion(.lineEnd, count: 1))]))],
+        steps: [step(.char("Y"), .perform(.edit(.yank, .motion(.lineEnd, count: 1))))],
         finalMode: .normal
     ),
     KeySequenceFixture(
@@ -99,7 +99,7 @@ let lineEndShorthandFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.char("D"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -109,7 +109,7 @@ let lineEndShorthandFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.char("C"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -119,7 +119,7 @@ let lineEndShorthandFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.char("Y"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -130,7 +130,7 @@ let lineEndShorthandFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("D"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -140,7 +140,7 @@ let lineEndShorthandFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("Y"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -158,7 +158,7 @@ let substituteFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "s → change over charRight (same output as cl), transition to Insert",
         startMode: .normal,
-        steps: [step(.char("s"), .replace([.edit(.change, .motion(.charRight, count: 1))]))],
+        steps: [step(.char("s"), .perform(.edit(.change, .motion(.charRight, count: 1))))],
         finalMode: .insert
     ),
     KeySequenceFixture(
@@ -166,14 +166,14 @@ let substituteFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("s"), .replace([.edit(.change, .motion(.charRight, count: 3))])),
+            step(.char("s"), .perform(.edit(.change, .motion(.charRight, count: 3)))),
         ],
         finalMode: .insert
     ),
     KeySequenceFixture(
         "S → change over line (same output as cc), transition to Insert",
         startMode: .normal,
-        steps: [step(.char("S"), .replace([.edit(.change, .line(count: 1))]))],
+        steps: [step(.char("S"), .perform(.edit(.change, .line(count: 1))))],
         finalMode: .insert
     ),
     KeySequenceFixture(
@@ -181,7 +181,7 @@ let substituteFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("S"), .replace([.edit(.change, .line(count: 3))])),
+            step(.char("S"), .perform(.edit(.change, .line(count: 3)))),
         ],
         finalMode: .insert
     ),
@@ -192,7 +192,7 @@ let substituteFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("s"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -202,7 +202,7 @@ let substituteFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("S"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -219,7 +219,7 @@ let deleteLineFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("d"), .swallow),
-            step(.char("d"), .replace([.edit(.delete, .line(count: 1))])),
+            step(.char("d"), .perform(.edit(.delete, .line(count: 1)))),
         ],
         finalMode: .normal
     ),
@@ -229,7 +229,7 @@ let deleteLineFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("2"), .swallow),
             step(.char("d"), .swallow),
-            step(.char("d"), .replace([.edit(.delete, .line(count: 2))])),
+            step(.char("d"), .perform(.edit(.delete, .line(count: 2)))),
         ],
         finalMode: .normal
     ),
@@ -248,7 +248,7 @@ let deleteCountFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("3"), .swallow),
-            step(.char("w"), .replace([.edit(.delete, .motion(.wordForward, count: 3))])),
+            step(.char("w"), .perform(.edit(.delete, .motion(.wordForward, count: 3)))),
         ],
         finalMode: .normal
     ),
@@ -259,7 +259,7 @@ let deleteCountFixtures: [KeySequenceFixture] = [
             step(.char("2"), .swallow),
             step(.char("d"), .swallow),
             step(.char("3"), .swallow),
-            step(.char("w"), .replace([.edit(.delete, .motion(.wordForward, count: 6))])),
+            step(.char("w"), .perform(.edit(.delete, .motion(.wordForward, count: 6)))),
         ],
         finalMode: .normal
     ),
@@ -269,7 +269,7 @@ let deleteCountFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.char("d"), .swallow),
-            step(.char("d"), .replace([.edit(.delete, .line(count: 3))])),
+            step(.char("d"), .perform(.edit(.delete, .line(count: 3)))),
         ],
         finalMode: .normal
     ),
@@ -288,7 +288,7 @@ let deleteCountFixtures: [KeySequenceFixture] = [
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
-            step(.char("w"), .replace([.edit(.delete, .motion(.wordForward, count: 1_000))])),
+            step(.char("w"), .perform(.edit(.delete, .motion(.wordForward, count: 1_000)))),
         ],
         finalMode: .normal
     ),
@@ -305,7 +305,7 @@ let deleteCountFixtures: [KeySequenceFixture] = [
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
-            step(.char("d"), .replace([.edit(.delete, .line(count: 1_000))])),
+            step(.char("d"), .perform(.edit(.delete, .line(count: 1_000)))),
         ],
         finalMode: .normal
     ),
@@ -323,7 +323,7 @@ let deleteInvalidFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.escape, .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -333,7 +333,7 @@ let deleteInvalidFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("q"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -356,7 +356,7 @@ let deleteInvalidFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("g"), .swallow),
             step(.char("w"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -376,7 +376,7 @@ let textObjectFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("i"), .swallow),
-            step(.char("w"), .replace([.edit(.delete, .textObject(.word(.inner)))])),
+            step(.char("w"), .perform(.edit(.delete, .textObject(.word(.inner))))),
         ],
         finalMode: .normal
     ),
@@ -386,7 +386,7 @@ let textObjectFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("a"), .swallow),
-            step(.char("w"), .replace([.edit(.delete, .textObject(.word(.around)))])),
+            step(.char("w"), .perform(.edit(.delete, .textObject(.word(.around))))),
         ],
         finalMode: .normal
     ),
@@ -397,7 +397,7 @@ let textObjectFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("i"), .swallow),
             step(.escape, .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -409,7 +409,7 @@ let textObjectFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("i"), .swallow),
             step(.char("q"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),

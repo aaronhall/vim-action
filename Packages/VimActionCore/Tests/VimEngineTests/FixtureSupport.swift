@@ -48,12 +48,14 @@ func step(_ key: Key, _ expect: EngineOutput) -> KeySequenceFixture.Step {
     KeySequenceFixture.Step(key: key, expect: expect)
 }
 
-/// Runs one fixture and checks each step's output and the final mode.
+/// Runs one fixture and checks each step's output and the final mode. Every action is reported as `done`
+/// right away; what the other outcomes do is covered by `OutcomeTests.swift`.
 func expectFixture(_ fixture: KeySequenceFixture, sourceLocation: SourceLocation = #_sourceLocation) {
     var engine = VimEngine(mode: fixture.startMode, configuration: fixture.configuration)
     for (index, step) in fixture.steps.enumerated() {
         let output = engine.handle(step.key)
         #expect(output == step.expect, "step \(index) (\(step.key)) output mismatch", sourceLocation: sourceLocation)
+        if case .perform = output { engine.finish(.done) }
     }
     #expect(engine.mode == fixture.finalMode, "final mode mismatch", sourceLocation: sourceLocation)
 }

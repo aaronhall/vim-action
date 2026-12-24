@@ -35,7 +35,7 @@ let escCancellationFixtures: [KeySequenceFixture] = pendingDepths.map { depth in
         startMode: .normal,
         steps: depth.keys.map { step($0, .swallow) } + [
             step(.escape, .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     )
@@ -105,7 +105,7 @@ let comboCancellationOffFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(cmdSpace, .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -116,7 +116,7 @@ let comboCancellationOffFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.char("t", [.control]), .passthrough),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),

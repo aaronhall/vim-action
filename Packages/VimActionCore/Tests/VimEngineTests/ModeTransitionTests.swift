@@ -36,19 +36,19 @@ let modeTransitionFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "a in Normal → move the cursor one to the right and enter Insert",
         startMode: .normal,
-        steps: [step(.char("a"), .replace([.move(.charRightForAppend)]))],
+        steps: [step(.char("a"), .perform(.move(.charRightForAppend, count: 1)))],
         finalMode: .insert
     ),
     KeySequenceFixture(
         "I in Normal → move to the first non-blank of the line and enter Insert",
         startMode: .normal,
-        steps: [step(.char("I"), .replace([.move(.lineFirstNonBlank)]))],
+        steps: [step(.char("I"), .perform(.move(.lineFirstNonBlank, count: 1)))],
         finalMode: .insert
     ),
     KeySequenceFixture(
         "A in Normal → move to the line end (after the last character) and enter Insert",
         startMode: .normal,
-        steps: [step(.char("A"), .replace([.move(.lineEndForAppend)]))],
+        steps: [step(.char("A"), .perform(.move(.lineEndForAppend, count: 1)))],
         finalMode: .insert
     ),
     // Visual entry, exit and switch — entry emits beginSelection (always resets the anchor), a switch
@@ -57,49 +57,49 @@ let modeTransitionFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "v in Normal → enter Visual-char, beginSelection(charwise)",
         startMode: .normal,
-        steps: [step(.char("v"), .replace([.beginSelection(linewise: false)]))],
+        steps: [step(.char("v"), .perform(.beginSelection(linewise: false)))],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
         "V in Normal → enter Visual-line, beginSelection(linewise)",
         startMode: .normal,
-        steps: [step(.char("V"), .replace([.beginSelection(linewise: true)]))],
+        steps: [step(.char("V"), .perform(.beginSelection(linewise: true)))],
         finalMode: .visualLine
     ),
     KeySequenceFixture(
         "Esc in Visual-char → clears the selection and returns to Normal",
         startMode: .visualChar,
-        steps: [step(.escape, .replace([.clearSelection]))],
+        steps: [step(.escape, .perform(.clearSelection))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "Esc in Visual-line → clears the selection and returns to Normal",
         startMode: .visualLine,
-        steps: [step(.escape, .replace([.clearSelection]))],
+        steps: [step(.escape, .perform(.clearSelection))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "v again in Visual-char → clears the selection and returns to Normal",
         startMode: .visualChar,
-        steps: [step(.char("v"), .replace([.clearSelection]))],
+        steps: [step(.char("v"), .perform(.clearSelection))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "V again in Visual-line → clears the selection and returns to Normal",
         startMode: .visualLine,
-        steps: [step(.char("V"), .replace([.clearSelection]))],
+        steps: [step(.char("V"), .perform(.clearSelection))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "V in Visual-char → switch to line, switchSelectionWise (anchor kept, wise swapped)",
         startMode: .visualChar,
-        steps: [step(.char("V"), .replace([.switchSelectionWise(linewise: true)]))],
+        steps: [step(.char("V"), .perform(.switchSelectionWise(linewise: true)))],
         finalMode: .visualLine
     ),
     KeySequenceFixture(
         "v in Visual-line → switch to char, emits switchSelectionWise",
         startMode: .visualLine,
-        steps: [step(.char("v"), .replace([.switchSelectionWise(linewise: false)]))],
+        steps: [step(.char("v"), .perform(.switchSelectionWise(linewise: false)))],
         finalMode: .visualChar
     ),
     KeySequenceFixture(

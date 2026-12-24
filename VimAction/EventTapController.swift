@@ -11,9 +11,9 @@ import os
 import VimEngine
 
 /// Owner of the single main CGEventTap. Feeds keyDown through `KeyTranslator` → `VimEngine` and applies
-/// the engine's decision (pass-through / swallow / replace) to the event; synthetic events marked by
-/// `ActionExecutor` pass through without reinterpretation. A replace's actions go to the injected
-/// execution sink, which for now only logs them.
+/// the engine's decision (pass through / swallow / perform an action) to the event; synthetic events marked by
+/// `ActionExecutor` pass through without reinterpretation. An action goes to the injected executor, and its
+/// outcome goes back to the engine, which only then changes mode.
 @MainActor
 @Observable
 final class EventTapController {
@@ -43,7 +43,7 @@ final class EventTapController {
 
     private(set) var status: Status = .waitingForPermission
 
-    /// Current mode — a copy of `engine.mode` after `handle`. Observed by the menu bar glyph.
+    /// Current mode — a copy of `engine.mode` after `handle` and `finish`. Observed by the menu bar glyph.
     private(set) var mode: Mode = .insert
 
     /// Interception master toggle (persisted in UserDefaults). Off semantics: release the stream with
@@ -148,29 +148,16 @@ final class EventTapController {
     /// the same rule: **the callback only reads the cache**, and notifications (app activation, `AXObserver`) update it.
     ///
     /// The difference is that it is a **dispatch payload**, not a gate — the app gate passes keys through before
-    /// the engine, while the element family only tells execution which of the engine's actions are safe to run.
+    /// the engine, while the element family only tells the executor which of the engine's actions are safe to run.
     @ObservationIgnored private let focusedElement: FocusedElementResolver
 
-    /// The only exit for execution sequences. It is a closure for the same reason as
-    /// `ActionExecutor.postEvent`: tests replace it with a synchronous collector to assert the wiring.
-    ///
-    /// Carrying the context as an argument is the contract: it must be the **value at key input time**
-    /// read in the callback (main); if the sink read the cache later, on another queue, it would follow
-    /// whatever focus or app had moved in between.
-    ///
-    /// It is called synchronously from the tap callback, so a sink that does real work must hand it off
-    /// to its own queue (the lightweight-callback invariant).
-    @ObservationIgnored private let dispatchActions: @Sendable ([VimAction], DispatchContext) -> Void
+    /// Carries out the engine's actions. Tests inject their own to see what would be executed and to choose
+    /// the outcome.
+    @ObservationIgnored private let executor: any ActionPerforming
 
-    /// Stands in until the editing code is rebuilt: it logs what would have run and does nothing.
-    ///
-    /// Only one summary line per key: count repetition can produce thousands of actions, and a burst of
-    /// logs inside the tap callback causes a tap timeout.
-    private nonisolated static let logOnlySink: @Sendable ([VimAction], DispatchContext) -> Void = { actions, _ in
-        Logger.eventTap.debug(
-            "no editing yet — dropped ×\(actions.count, privacy: .public): \(String(describing: actions.first), privacy: .public)"
-        )
-    }
+    /// The action being carried out. There is at most one, because the engine hands out the next action only
+    /// after it got the outcome of this one. Readable so that tests can wait for it.
+    @ObservationIgnored private(set) var runningAction: Task<Void, Never>?
 
     /// Execution failure burst detector — `reportExecutionFailure` is its only consumer.
     @ObservationIgnored private var failureBurst = FailureBurstCounter()
@@ -234,8 +221,8 @@ final class EventTapController {
 
     /// The four injections are all for tests. With `.standard` for `defaults`, values persisted on the real
     /// device leak in, since TEST_HOST is the app process. The other three already have defaults that are
-    /// harmless under XCTest (no real frontmost app lookup / no AX or notification subscription / a sink
-    /// that only logs), but tests that **verify the behavior** of the gate, the resolver or the wiring put
+    /// harmless under XCTest (no real frontmost app lookup / no AX or notification subscription / an executor
+    /// that does nothing), but tests that **verify the behavior** of the gate, the resolver or the wiring put
     /// their own in here. `AppState` also injects the gate in production.
     ///
     /// The defaults are `nil` because of isolation — default argument expressions are evaluated in a
@@ -244,13 +231,13 @@ final class EventTapController {
         defaults: UserDefaults = .standard,
         frontmostAppGate: FrontmostAppGate? = nil,
         focusedElement: FocusedElementResolver? = nil,
-        dispatchActions: (@Sendable ([VimAction], DispatchContext) -> Void)? = nil
+        executor: any ActionPerforming = PlaceholderExecutor()
     ) {
         self.defaults = defaults
         self.frontmostAppGate = frontmostAppGate ?? .forCurrentEnvironment()
         self.focusedElement = focusedElement ?? .forCurrentEnvironment()
         self.executionAbort = ExecutionAbortLatch()
-        self.dispatchActions = dispatchActions ?? Self.logOnlySink
+        self.executor = executor
         self.isInterceptionEnabled = defaults.bool(
             forKey: PreferenceKeys.interceptionEnabled, default: true)
         let escapeEnabled = defaults.bool(
@@ -272,7 +259,11 @@ final class EventTapController {
             "Engine recreated — config injected (escapeModifiers=\(String(describing: configuration.normalModeEscapeModifiers), privacy: .public)), mode reset to Insert")
     }
 
+    /// Starts over in Insert. An action still running is told to stop, and its outcome is ignored: it belongs
+    /// to a command the new engine knows nothing about.
     private func resetEngine() {
+        runningAction?.cancel()
+        runningAction = nil
         engine = VimEngine(configuration: configuration)
         updateMode(.insert)
     }
@@ -615,9 +606,8 @@ final class EventTapController {
 
     /// Reports one execution failure — on a burst (default 5 in 1 second), interception turns off automatically.
     ///
-    /// Nothing in the app calls this yet: the engine does not throw and the editing code is being rebuilt, so
-    /// there is no source of errors to report. The new execution code's failure points gather here — do not
-    /// create a new off path then.
+    /// `finishAction` calls it for every `failed` outcome, so an executor only has to return one — do not
+    /// create a new off path.
     ///
     /// Off is just the assignment `isInterceptionEnabled = false` — the didSet of the existing soft-off path
     /// already handles engine Insert reset, watchdog stop, tap disable, race sealing, persistence and the menu
@@ -697,9 +687,9 @@ final class EventTapController {
         // **Being after the marker guard is the contract** — placed before it, synthetic events we posted would come
         // back through the tap and cut their own burst (everything after the first chunk discarded).
         //
-        // **Every** user key sets it, not only keys that produce a decision (`.replace`). The order inversion proven in
+        // **Every** user key sets it, not only keys that start an action (`.perform`). The order inversion proven in
         // step 0 was `i`+`abc` typed during a burst getting scattered and inserted before the caret arrived, and that
-        // `abc` is passthrough, so looking only at replace would miss the goal. The cost is one lock + one increment,
+        // `abc` is passthrough, so looking only at actions would miss the goal. The cost is one lock + one increment,
         // within the lightweight-callback invariant.
         executionAbort.invalidate()
         // Master toggle off — pass everything through before translation (off semantics).
@@ -723,8 +713,8 @@ final class EventTapController {
         // keyDown while typing in Insert.
         updateMode(engine.mode)
 
-        // Log only swallow/replace — logging passthrough (Insert typing) too would make it a keylogger.
-        switch output.decision {
+        // Log only swallow/perform — logging passthrough (Insert typing) too would make it a keylogger.
+        switch output {
         case .passthrough:
             return Unmanaged.passUnretained(event)
         case .swallow:
@@ -732,17 +722,41 @@ final class EventTapController {
             Logger.eventTap.debug("swallow")
             #endif
             return nil
-        case .replace:
-            // Swallow the original and hand the actions to the execution sink. The context is read **here**:
-            // the callback is main-isolated, so reading the caches is only a synchronous property access (the
-            // lightweight-callback invariant), and the values are the snapshot at key input time.
-            dispatchActions(
-                output.actions,
-                DispatchContext(
+        case .perform(let action):
+            // The target is read **here**: the callback is main-isolated, so reading the caches is only a
+            // synchronous property access (the lightweight-callback invariant), and the values are the snapshot
+            // at key input time.
+            perform(
+                action,
+                on: FocusTarget(
                     family: focusedElement.family,
                     processID: focusedElement.observedProcessID,
                     bundleID: frontmostAppGate.frontmostBundleID))
             return nil
+        }
+    }
+
+    /// Runs one action and reports its outcome to the engine. It only starts a task, so the callback isn't
+    /// held up: `ActionPerforming.perform` leaves the main thread.
+    private func perform(_ action: VimAction, on target: FocusTarget) {
+        runningAction = Task { [weak self, executor] in
+            // The engine may have been reset before this task got its turn.
+            guard !Task.isCancelled else { return }
+            let outcome = await executor.perform(action, on: target)
+            // Cancelled means the engine was reset meanwhile. Both happen on main, so there is no gap between
+            // this check and the lines below.
+            guard !Task.isCancelled else { return }
+            self?.finishAction(outcome)
+        }
+    }
+
+    private func finishAction(_ outcome: ActionOutcome) {
+        runningAction = nil
+        engine.finish(outcome)
+        updateMode(engine.mode)
+        if case .failed(let reason) = outcome {
+            Logger.eventTap.error("action failed: \(reason, privacy: .public)")
+            reportExecutionFailure()
         }
     }
 }

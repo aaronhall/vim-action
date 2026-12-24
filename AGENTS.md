@@ -147,10 +147,21 @@ restart.
 
 Key input enters through exactly one `CGEventTap` (`EventTapController`) → `KeyTranslator`
 normalizes each `CGEvent` into a `Key` → the pure-Swift **mode engine** (`VimEngine` in
-`Packages/VimActionCore`, no macOS dependencies) interprets `Key`s into abstract `VimAction`s →
-the controller hands them, with a `DispatchContext` (element family, pid, bundle ID), to an
-injected execution sink. **The default sink only logs**: the code that carries actions out is
-being rebuilt.
+`Packages/VimActionCore`, no macOS dependencies) turns each complete command into exactly one
+abstract `VimAction`, with its count → the controller hands it, with a `FocusTarget` (what has the
+focus), to an injected executor (`ActionPerforming`) → the executor returns one `ActionOutcome` →
+the controller passes that to `VimEngine.finish(_:)`.
+
+**The mode changes only when the outcome arrives.** A command that ends in Insert or Visual enters
+it only on `done`; otherwise the engine goes to Normal, and an edit that didn't happen can't turn
+the next keys into text. (A failed switch between the two kinds of Visual keeps the current kind.)
+While the engine waits, it swallows every key; holding them instead is aaronhall/vim-action#31.
+Plain `i` and `Esc` from Insert need no action, so they switch at once. Resetting the engine cancels
+the running action and ignores its outcome.
+
+**The default executor, `PlaceholderExecutor`, answers `unsupported` to everything**, because the
+code that carries actions out is being rebuilt. To write a real one, read the doc comments on
+`ActionPerforming`, `ActionOutcome`, `FocusTarget` and `VimAction`; they are the whole contract.
 
 Core invariant: interpretation (the engine) and execution are separate; the engine knows nothing
 about how actions are carried out. Engine logic is tested with `swift test`, without macOS. New
@@ -165,8 +176,8 @@ Around that path:
   `AXRead`.
 - Safety: `KillSwitchTap` (its own tap and thread), the tap watchdog, `ExecutionAbortLatch`
   (cuts off a burst being posted) and `FailureBurstCounter` (turns interception off after repeated
-  execution failures). Nothing consumes the latch or reports failures until execution is rebuilt;
-  wire both in when you add it.
+  `failed` outcomes). Nothing consumes the latch until execution is rebuilt; aaronhall/vim-action#31
+  decides whether it stays.
 - UI: the menu bar icon shows the mode; the settings window, launch at login, Dock icon and
   onboarding are all there is besides.
 
@@ -180,9 +191,9 @@ instructions.
 
 ## Writing tests
 
-**Injection seams.** To see what would be executed, inject a collector as
-`EventTapController(dispatchActions:)`; `frontmostAppGate:` and `focusedElement:` go in the same
-way. For synthetic output, inject a collector into `ActionExecutor(postEvent:)` and assert on key
+**Injection seams.** To see what would be executed and to choose the outcome, inject a
+`RecordingExecutor` as `EventTapController(executor:)`, and wait for `runningAction` before asserting;
+`frontmostAppGate:` and `focusedElement:` go in the same way. For synthetic output, inject a collector into `ActionExecutor(postEvent:)` and assert on key
 codes, flags and the marker (creating a `CGEvent` doesn't need TCC, so this runs headless). Its
 default posts real events, so a test must never use it. For the config layer, inject in-memory
 implementations of `ConfigLoader.FileSystem` and `ConfigSeeder.FileSystem`. **No test may touch the

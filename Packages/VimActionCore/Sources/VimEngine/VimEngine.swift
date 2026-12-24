@@ -1,9 +1,12 @@
-/// The mode state machine. Takes a normalized `Key` and emits a handling decision and abstract actions.
+/// The mode state machine. Takes a normalized `Key` and says what to do with it: pass it through, swallow
+/// it, or perform one abstract action.
+///
+/// After `perform` it waits, in the same mode, until the action's outcome is passed to `finish(_:)`.
 ///
 /// This type knows nothing of macOS — it makes no AX calls, synthesizes no key events and does not
 /// track the frontmost app. That logic belongs to the execution layer and must not come in here.
 public struct VimEngine: Sendable {
-    /// The partial command being accumulated in Normal mode (the only internal state besides the mode).
+    /// The partial command being accumulated in Normal or Visual mode.
     /// A builder that fills the grammar slots of multi-key commands such as `3w`, `dd` and `diw`;
     /// an invalid follow-up key is a no-op that discards the pending state together with that key (Vim's invalid command behavior).
     private struct PendingCommand: Sendable {
@@ -25,10 +28,27 @@ public struct VimEngine: Sendable {
         }
     }
 
+    /// Where a running action leads.
+    private struct ModeChange: Sendable {
+        var onDone: Mode
+        /// For every other outcome.
+        var otherwise: Mode
+    }
+
     /// The current mode. Starts in Insert — by default it does not get in the way of normal typing in the app.
     public private(set) var mode: Mode
 
     private var pending: PendingCommand?
+
+    /// Set while an action is running: from `perform` until `finish(_:)`.
+    private var modeChange: ModeChange?
+
+    /// Whether an action is running, so that its outcome is still owed to `finish(_:)`.
+    public var isWaiting: Bool { modeChange != nil }
+
+    /// The mode the running action leads to if it succeeds, or `nil` if none is running. Comparing it with
+    /// `mode` after `finish(_:)` shows whether, say, a command that should have entered Insert did.
+    public var modeWhenDone: Mode? { modeChange?.onDone }
 
     /// Injected behavior settings. The default (empty set) keeps the existing behavior unchanged.
     private let configuration: Configuration
@@ -38,8 +58,13 @@ public struct VimEngine: Sendable {
         self.configuration = configuration
     }
 
-    /// Handles one key and returns the result. Transitions the internal mode when needed.
+    /// Handles one key. If the result is `perform`, run the action and pass its outcome to `finish(_:)`.
+    ///
+    /// Don't send keys while `isWaiting`: what they mean depends on the outcome. One that arrives anyway is
+    /// swallowed and changes nothing, `Esc` and shortcuts included. Passing it through could put it in the
+    /// text ahead of the edit, and interpreting it could run it in the wrong mode.
     public mutating func handle(_ key: Key) -> EngineOutput {
+        guard !isWaiting else { return .swallow }
         // Ctrl-[ is a full alias of Esc (same as Vim) — normalized before the mode branch so
         // it takes the same path as Esc in all three modes (including Insert's Esc → Normal).
         // It comes before the escape combo check, so it does not clash with a Ctrl escape setting either.
@@ -52,6 +77,22 @@ public struct VimEngine: Sendable {
         case .visualChar, .visualLine:
             return handleVisual(key)
         }
+    }
+
+    /// Reports how the running action ended, and enters the mode that follows from it. Does nothing if no
+    /// action is running.
+    public mutating func finish(_ outcome: ActionOutcome) {
+        guard let modeChange else { return }
+        self.modeChange = nil
+        mode = outcome == .done ? modeChange.onDone : modeChange.otherwise
+    }
+
+    /// Hands out an action and starts waiting for its outcome. The mode stays as it is unless told otherwise.
+    private mutating func perform(
+        _ action: VimAction, onDone: Mode? = nil, otherwise: Mode? = nil
+    ) -> EngineOutput {
+        modeChange = ModeChange(onDone: onDone ?? mode, otherwise: otherwise ?? mode)
+        return .perform(action)
     }
 
     private mutating func handleInsert(_ key: Key) -> EngineOutput {
@@ -93,7 +134,7 @@ public struct VimEngine: Sendable {
     /// Advances the accumulated partial command by one step with this key — the result is one of three.
     ///
     /// - extend: while the grammar continues, fills a slot in pending and keeps it (`g`, then counts and operators).
-    /// - complete: when the command completes, clears pending and emits actions.
+    /// - complete: when the command completes, clears pending and emits its action.
     /// - invalid: an invalid continuation is a no-op that discards pending together with this key.
     ///
     /// Pending is cleared on entry, so only the extend paths refill it explicitly.
@@ -118,7 +159,7 @@ public struct VimEngine: Sendable {
                 }
                 // The leading count of motion gg is dropped — 3gg also emits a single documentStart
                 // (same principle as ignoring the count of mode-change keys).
-                return .replace([.move(.documentStart)])
+                return perform(.move(.documentStart, count: 1))
             }
             return .swallow
         case .textObjectScope(let scope):
@@ -203,7 +244,7 @@ public struct VimEngine: Sendable {
             return .swallow
         }
 
-        // To-end-of-line shorthands (D/C/Y) — same output as d$/c$/y$, so no extra adapter rule
+        // To-end-of-line shorthands (D/C/Y) — same output as d$/c$/y$, so no extra executor rule
         // is needed. A count (3D/3C/3Y) has a Vim meaning (line end + the next N-1 lines) that cannot be
         // expressed, so it is invalid rather than misread as running only to the line end (same criterion as d3G).
         // C's Insert transition is handled by complete (same as c$), and yank does not change
@@ -220,24 +261,19 @@ public struct VimEngine: Sendable {
         case .char("v"):
             // The leading count is dropped (same principle as 3i). A v while an operator is pending (dv)
             // does not get here; it falls to invalid in the op branch above — no special case.
-            mode = .visualChar
-            return .replace([.beginSelection(linewise: false)])
+            return perform(.beginSelection(linewise: false), onDone: .visualChar)
         case .char("V"):
-            mode = .visualLine
-            return .replace([.beginSelection(linewise: true)])
+            return perform(.beginSelection(linewise: true), onDone: .visualLine)
         case .char("a"):
-            mode = .insert
-            return .replace([.move(.charRightForAppend)])
+            return perform(.move(.charRightForAppend, count: 1), onDone: .insert)
         case .char("I"):
-            mode = .insert
-            return .replace([.move(.lineFirstNonBlank)])
+            return perform(.move(.lineFirstNonBlank, count: 1), onDone: .insert)
         case .char("A"):
-            mode = .insert
-            return .replace([.move(.lineEndForAppend)])
+            return perform(.move(.lineEndForAppend, count: 1), onDone: .insert)
         case .char("x"):
             // Reuses delete-over-motion without a dedicated case — the count is carried as the range's
             // count, not as repetition (3x = 3 characters as one edit unit).
-            return .replace([.edit(.delete, .motion(.charRight, count: current.count ?? 1))])
+            return perform(.edit(.delete, .motion(.charRight, count: current.count ?? 1)))
         case .char("s"):
             // s ≡ cl — deletes a character and goes to Insert (the transition is handled by complete). The count
             // is the range's count, not repetition (the 3x rule): Vim's 3s = c3l, so the meaning is
@@ -248,44 +284,29 @@ public struct VimEngine: Sendable {
             // No indentation preservation (Vim autoindent) is the same deviation as cc.
             return complete(.change, .line(count: current.count ?? 1))
         case .char("o"):
-            // Open a new line — the same transition + output pattern as change/a/A. The leading count
+            // Open a new line — enters Insert once it worked, like change/a/A. The leading count
             // is dropped (the 3i principle — Vim 3o's "repeat the input" cannot be expressed).
-            mode = .insert
-            return .replace([.openLine(above: false)])
+            return perform(.openLine(above: false), onDone: .insert)
         case .char("O"):
-            mode = .insert
-            return .replace([.openLine(above: true)])
+            return perform(.openLine(above: true), onDone: .insert)
         case .char("p"):
-            // The count is the action's count, not repetition — 3p as one edit unit
+            // 3p is one edit unit
             // (same rule as x: a single insertion = one step of app undo).
-            return .replace([.paste(before: false, count: current.count ?? 1)])
+            return perform(.paste(before: false, count: current.count ?? 1))
         case .char("P"):
-            return .replace([.paste(before: true, count: current.count ?? 1)])
+            return perform(.paste(before: true, count: current.count ?? 1))
         case .char("u"):
-            // The count is repeated output — a discrete repeated action, so the same rule as `.move`.
-            return .replace(Array(repeating: VimAction.undo, count: current.count ?? 1))
+            return perform(.undo(count: current.count ?? 1))
         default:
             break
         }
 
-        // Normal-only Ctrl combos — the count is repeated output (the 3u rule). While an operator
-        // is pending they are outside the op branch whitelist above, fall to invalid and never get
-        // here (precedent: do/du).
-        if let action = Self.normalCtrlCombos[key] {
-            var count = current.count ?? 1
-            // Only scroll has a lower cap — it is the only repeated output where one action amplifies into
-            // dozens of keystrokes, so maxCount alone effectively bypasses the "worst-case runaway total" the
-            // clamp aims at (999 Ctrl-f ≈ 30k strokes). 33 is the maxCount equivalent (≈ 990 strokes) at
-            // fullPage's 30 strokes.
-            // The 30 came from the editing code that has since been removed, so check it again when scrolling
-            // is rebuilt.
-            // half (15 strokes) has no separate cap, to keep a single cap.
-            if case .scroll = action { count = min(count, Self.maxScrollCount) }
-            return .replace(Array(repeating: action, count: count))
+        // Normal-only Ctrl combos. While an operator is pending they are outside the op branch
+        // whitelist above, fall to invalid and never get here (precedent: do/du).
+        if let makeAction = Self.normalCtrlCombos[key] {
+            return perform(makeAction(current.count ?? 1))
         }
 
-        // A motion with a count is emitted as repeated `.move` — `.move` has no count slot,
-        // so the single-motion path (count 1) keeps its existing contract unchanged.
         return motionTail(key, current, make: VimAction.move)
     }
 
@@ -295,12 +316,11 @@ public struct VimEngine: Sendable {
         // An exact-match Esc clears the selection and returns to Normal. An escape modifier combo
         // is passthrough, so it cannot also carry clearSelection (the decisions are exclusive) —
         // delivering the original combo comes first (Cmd+C may act on the selection, which is actually useful),
-        // and the leftover on-screen selection and adapter session are accepted: beginSelection always resets,
+        // and the leftover on-screen selection and executor session are accepted: beginSelection always resets,
         // so a stale session does not contaminate the next entry.
         if key == .escape {
             pending = nil
-            mode = .normal
-            return .replace([.clearSelection])
+            return leaveVisual()
         }
         if isEscapeCombo(key) {
             pending = nil
@@ -322,7 +342,7 @@ public struct VimEngine: Sendable {
         case .g:
             // Motion gg — the leading count is dropped (same principle as Normal's gg).
             if key == .char("g") {
-                return .replace([.extendSelection(.documentStart)])
+                return perform(.extendSelection(.documentStart, count: 1))
             }
             return .swallow
         case .textObjectScope:
@@ -341,62 +361,43 @@ public struct VimEngine: Sendable {
         // swaps and re-applies the wise.
         switch key {
         case .char("v"):
-            if mode == .visualChar {
-                mode = .normal
-                return .replace([.clearSelection])
-            }
-            mode = .visualChar
-            return .replace([.switchSelectionWise(linewise: false)])
+            if mode == .visualChar { return leaveVisual() }
+            return perform(.switchSelectionWise(linewise: false), onDone: .visualChar)
         case .char("V"):
-            if mode == .visualLine {
-                mode = .normal
-                return .replace([.clearSelection])
-            }
-            mode = .visualLine
-            return .replace([.switchSelectionWise(linewise: true)])
+            if mode == .visualLine { return leaveVisual() }
+            return perform(.switchSelectionWise(linewise: true), onDone: .visualLine)
         default:
             break
         }
 
         // Visual S — Vim changes the lines covered by the selection linewise. A visualLine
-        // session is already linewise, so the same output as `c` is correct. A charwise session first
-        // explicitly emits the line expansion — switchSelectionWise re-applies with the anchor kept, so
-        // the selection widens to all lines it covers, giving the same action sequence as V then c (the Insert
-        // transition follows the change-completion rule as is).
+        // session is already linewise, so the same output as `c` is correct.
         if key == .char("S") {
-            if mode == .visualLine {
-                return complete(.change, .selection)
-            }
-            mode = .insert
-            return .replace([.switchSelectionWise(linewise: true), .edit(.change, .selection)])
+            return complete(.change, mode == .visualLine ? .selection : .selectedLines)
         }
 
         // Selection actions y d x c s — complete immediately on the selection. The leading count is dropped
         // and the action runs (same as Vim): the operand is an already settled selection, so the count
         // cannot change the result — a different criterion from d3G, which is invalid because it could be misread.
-        // y/d/x return to Normal; for c, complete transitions to Insert (the existing unified helper).
         if let op = Self.visualOperatorKeys[key] {
-            mode = .normal
-            // y does not destroy the range, so the on-screen selection remains — like Vim, collapse is
-            // emitted explicitly (the array guarantees the copy → clear order). d/x/c delete the range,
-            // so the highlight disappears on its own and nothing accompanies them.
-            if op == .yank {
-                return .replace([.edit(.yank, .selection), .clearSelection])
-            }
             return complete(op, .selection)
         }
 
-        // Every motion extends the selection — the count is repeated output, same as `.move`.
-        // Line rounding in a linewise session is an execution rule of the adapter, which knows the wise.
+        // Every motion extends the selection.
         return motionTail(key, current, make: VimAction.extendSelection)
     }
 
-    /// The tail grammar shared by step/visualStep — count digit accumulation, single-key motions (the count is
-    /// repeated output) and the unmapped fallback. Normal injects the `.move` constructor, Visual
-    /// `.extendSelection` — the policy lives in one place so the 0 rule, the clamp and the pass-through criteria
+    /// Clears the selection and returns to Normal. The outcome makes no difference: staying in Visual
+    /// because clearing failed would leave the user no way out.
+    private mutating func leaveVisual() -> EngineOutput {
+        perform(.clearSelection, onDone: .normal, otherwise: .normal)
+    }
+
+    /// The tail grammar shared by step/visualStep — count digit accumulation, single-key motions
+    /// and the unmapped fallback. Normal injects the `.move` constructor, Visual `.extendSelection` — the policy lives in one place so the 0 rule, the clamp and the pass-through criteria
     /// cannot silently drift apart between the two modes.
     private mutating func motionTail(
-        _ key: Key, _ current: PendingCommand, make: (Motion) -> VimAction
+        _ key: Key, _ current: PendingCommand, make: (Motion, Int) -> VimAction
     ) -> EngineOutput {
         // Count digit — a 0 while the count slot is empty falls to lineStart in the
         // motion mapping below (the 0 rule).
@@ -408,7 +409,7 @@ public struct VimEngine: Sendable {
         }
 
         if let motion = Self.singleKeyMotions[key] {
-            return .replace(Array(repeating: make(motion), count: current.count ?? 1))
+            return perform(make(motion, current.count ?? 1))
         }
 
         // Unmapped modifier combinations (Cmd+C, etc.) are system shortcuts, so they pass through.
@@ -430,15 +431,14 @@ public struct VimEngine: Sendable {
         return .swallow
     }
 
-    /// The shared command-completion path — change transitions to Insert along with the edit output
-    /// (all of `cc`/`c$`/`ciw`, same as the transition + output pattern of `a`/`A`).
+    /// The shared command-completion path of Normal and Visual — a change enters Insert once it worked
+    /// (all of `cc`/`c$`/`ciw`, like `a`/`A`). Everything else ends in Normal, as a failed operator does
+    /// in Vim, even from Visual.
     private mutating func complete(_ op: VimAction.Operator, _ range: VimAction.TextRange)
         -> EngineOutput
     {
-        if op == .change {
-            mode = .insert
-        }
-        return .replace([.edit(op, range)])
+        perform(
+            .edit(op, range), onDone: op == .change ? .insert : .normal, otherwise: .normal)
     }
 
     /// Ctrl-[ → Esc normalization. Exact match only — Cmd+Ctrl+[ and others with extra modifiers
@@ -469,13 +469,16 @@ public struct VimEngine: Sendable {
     }
 
     /// The cap on count accumulation. Unbounded, it would risk an Int overflow trap (a crash in the system-wide hook) and
-    /// a runaway repeated-output array (a tap callback timeout), so it is clamped here.
+    /// a runaway action, so it is clamped here.
     /// The value is based on the upper bound of everyday use — a count over 1,000 is treated as a typo or runaway rather than
     /// intent, and the execution time (even 1,000j takes seconds) is already the practical limit.
     /// The abort latch only cuts off posting; it cannot reclaim a backlog already posted, so the total itself is
     /// reduced — when the cap was 9,999, `9999j` took about 27 seconds to drain in TextEdit (~2.7 ms per event).
     private static let maxCount = 1_000
-    /// The scroll repeat cap — for why it is lower than `maxCount`, see the normalCtrlCombos branch comment above.
+    /// The scroll cap, lower than `maxCount` because each scroll takes dozens of keystrokes:
+    /// 999 Ctrl-f ≈ 30k strokes. 33 is the maxCount equivalent (≈ 990 strokes) at fullPage's 30 strokes.
+    /// The 30 came from the editing code that has since been removed, so check it again when scrolling
+    /// is rebuilt. half (15 strokes) has no separate cap, to keep a single cap.
     private static let maxScrollCount = 33
 
     /// Accumulates one digit into the count — once the cap is reached, further digits are
@@ -555,15 +558,14 @@ public struct VimEngine: Sendable {
         .char("<"): .angle, .char(">"): .angle,
     ]
 
-    /// Normal-only Ctrl combos → completing actions. All are discrete repeated actions, so the count is
-    /// unified as repeated output (the 3u rule). The escape combo exception set (`mappedComboKeys`) is
+    /// Normal-only Ctrl combos → completing actions, made from the count. The escape combo exception set (`mappedComboKeys`) is
     /// derived from this table's keys, so adding a mapping keeps the exception in sync automatically.
-    private static let normalCtrlCombos: [Key: VimAction] = [
-        .char("d", [.control]): .scroll(.halfPage, forward: true),
-        .char("u", [.control]): .scroll(.halfPage, forward: false),
-        .char("f", [.control]): .scroll(.fullPage, forward: true),
-        .char("b", [.control]): .scroll(.fullPage, forward: false),
-        .char("r", [.control]): .redo,
+    private static let normalCtrlCombos: [Key: @Sendable (Int) -> VimAction] = [
+        .char("d", [.control]): { .scroll(.halfPage, forward: true, count: min($0, maxScrollCount)) },
+        .char("u", [.control]): { .scroll(.halfPage, forward: false, count: min($0, maxScrollCount)) },
+        .char("f", [.control]): { .scroll(.fullPage, forward: true, count: min($0, maxScrollCount)) },
+        .char("b", [.control]): { .scroll(.fullPage, forward: false, count: min($0, maxScrollCount)) },
+        .char("r", [.control]): { .redo(count: $0) },
     ]
 
     /// Mapped combo keys excluded from the escape combo check — the single source is the table above.

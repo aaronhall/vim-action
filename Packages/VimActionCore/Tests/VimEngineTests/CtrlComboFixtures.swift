@@ -5,7 +5,7 @@ import Testing
 /// Normal mode Ctrl combo fixtures — `Ctrl-d`/`Ctrl-u` (half) and `Ctrl-f`/`Ctrl-b` (full)
 /// scroll, `Ctrl-r` (delegated to native redo), `Ctrl-[` (a full alias of Esc).
 ///
-/// Output contract: the count for scroll and redo is repeated output (the 3u rule), and mapped Ctrl combos
+/// Output contract: scroll and redo carry the count (the 3u rule), and mapped Ctrl combos
 /// take precedence over the escape modifier check (a Normal-only exception — Visual has no mapping, so
 /// escape wins there). Ctrl-[ is normalized to Esc at the engine entry and behaves exactly like Esc
 /// in all three modes.
@@ -23,83 +23,83 @@ private let ctrlR = Key.char("r", [.control])
 private let ctrlT = Key.char("t", [.control])
 private let ctrlBracket = Key.char("[", [.control])
 
-private let halfDown = VimAction.scroll(.halfPage, forward: true)
-private let halfUp = VimAction.scroll(.halfPage, forward: false)
-private let fullDown = VimAction.scroll(.fullPage, forward: true)
-private let fullUp = VimAction.scroll(.fullPage, forward: false)
+private func halfDown(_ count: Int) -> VimAction { .scroll(.halfPage, forward: true, count: count) }
+private func halfUp(_ count: Int) -> VimAction { .scroll(.halfPage, forward: false, count: count) }
+private func fullDown(_ count: Int) -> VimAction { .scroll(.fullPage, forward: true, count: count) }
+private func fullUp(_ count: Int) -> VimAction { .scroll(.fullPage, forward: false, count: count) }
 
 let ctrlComboFixtures: [KeySequenceFixture] = [
     // Basic behavior
     KeySequenceFixture(
         "Ctrl+d → scroll down a half page",
         startMode: .normal,
-        steps: [step(ctrlD, .replace([halfDown]))],
+        steps: [step(ctrlD, .perform(halfDown(1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "Ctrl+u → scroll up a half page",
         startMode: .normal,
-        steps: [step(ctrlU, .replace([halfUp]))],
+        steps: [step(ctrlU, .perform(halfUp(1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "Ctrl+f → scroll down a full page",
         startMode: .normal,
-        steps: [step(ctrlF, .replace([fullDown]))],
+        steps: [step(ctrlF, .perform(fullDown(1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "Ctrl+b → scroll up a full page",
         startMode: .normal,
-        steps: [step(ctrlB, .replace([fullUp]))],
+        steps: [step(ctrlB, .perform(fullUp(1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "Ctrl+r → delegate to native redo once",
         startMode: .normal,
-        steps: [step(ctrlR, .replace([.redo]))],
+        steps: [step(ctrlR, .perform(.redo(count: 1)))],
         finalMode: .normal
     ),
 
-    // Count — repeated output (the 3u rule)
+    // Count — on the one action (the 3u rule)
     KeySequenceFixture(
-        "3 Ctrl+d → scroll repeated output ×3",
+        "3 Ctrl+d → one scroll with count 3",
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(ctrlD, .replace([halfDown, halfDown, halfDown])),
+            step(ctrlD, .perform(halfDown(3))),
         ],
         finalMode: .normal
     ),
     KeySequenceFixture(
-        "12 Ctrl+u → two-digit count accumulated, then repeated output ×12",
+        "12 Ctrl+u → two-digit count accumulated, then one scroll with count 12",
         startMode: .normal,
         steps: [
             step(.char("1"), .swallow),
             step(.char("2"), .swallow),
-            step(ctrlU, .replace(Array(repeating: halfUp, count: 12))),
+            step(ctrlU, .perform(halfUp(12))),
         ],
         finalMode: .normal
     ),
     KeySequenceFixture(
-        "3 Ctrl+r → redo repeated output ×3 (symmetric with 3u)",
+        "3 Ctrl+r → one redo with count 3 (symmetric with 3u)",
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(ctrlR, .replace([.redo, .redo, .redo])),
+            step(ctrlR, .perform(.redo(count: 3))),
         ],
         finalMode: .normal
     ),
-    // Scroll-only cap of 33 — it is the only repeated output where one action amplifies into dozens of keystrokes,
+    // Scroll-only cap of 33 — it is the only counted action where one step amplifies into dozens of keystrokes,
     // so maxCount (1,000) alone effectively bypasses the cap on the worst-case runaway total (999 Ctrl-f ≈ 30k strokes).
     KeySequenceFixture(
-        "999 Ctrl+f → scroll repetition clamped to 33",
+        "999 Ctrl+f → scroll count clamped to 33",
         startMode: .normal,
         steps: [
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
-            step(ctrlF, .replace(Array(repeating: fullDown, count: 33))),
+            step(ctrlF, .perform(fullDown(33))),
         ],
         finalMode: .normal
     ),
@@ -110,7 +110,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
             step(.char("9"), .swallow),
-            step(ctrlR, .replace(Array(repeating: VimAction.redo, count: 999))),
+            step(ctrlR, .perform(.redo(count: 999))),
         ],
         finalMode: .normal
     ),
@@ -120,7 +120,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.escape, .swallow),
-            step(ctrlD, .replace([halfDown])),
+            step(ctrlD, .perform(halfDown(1))),
         ],
         finalMode: .normal
     ),
@@ -132,7 +132,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(ctrlD, .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -142,7 +142,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(ctrlR, .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -152,7 +152,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("g"), .swallow),
             step(ctrlD, .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -163,7 +163,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("i"), .swallow),
             step(ctrlD, .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -173,7 +173,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         "even with the escape option (ctrl) on, a mapped Ctrl+d scrolls — the mapping beats escape",
         startMode: .normal,
         configuration: escapeOnCtrl,
-        steps: [step(ctrlD, .replace([halfDown]))],
+        steps: [step(ctrlD, .perform(halfDown(1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
@@ -190,7 +190,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(ctrlD, .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -198,7 +198,7 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         "with the escape option (cmd/opt), Ctrl+d is not in the set, so it scrolls as usual",
         startMode: .normal,
         configuration: escapeOnCmdOpt,
-        steps: [step(ctrlD, .replace([halfDown]))],
+        steps: [step(ctrlD, .perform(halfDown(1)))],
         finalMode: .normal
     ),
 
@@ -215,14 +215,14 @@ let ctrlComboFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(ctrlBracket, .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "Ctrl+[ in Visual → clears the selection like Esc and returns to Normal",
         startMode: .visualChar,
-        steps: [step(ctrlBracket, .replace([.clearSelection]))],
+        steps: [step(ctrlBracket, .perform(.clearSelection))],
         finalMode: .normal
     ),
     // Now that an Esc in the empty state is passthrough, the output alone cannot tell it apart from an escape combo —
