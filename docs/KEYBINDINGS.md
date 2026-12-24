@@ -1,15 +1,15 @@
 # VimAction Keybindings
 
-System-wide Vim keybindings for macOS. This document is the reference for the keys VimAction is being rebuilt to support and what is planned beyond them — it describes the *vocabulary* (which keys mean what), not the implementation, and not the implementation order.
+System-wide Vim keybindings for macOS. This document is the reference for the keys VimAction supports and what is planned — it describes the *vocabulary* (which keys mean what), not the implementation, and not the implementation order.
 
-> **VimAction is being rebuilt, and `main` can't edit text yet.** The tables below describe the target and are being re-verified. ✅ marks vocabulary that is part of that target and was carried out by the editing code now being replaced; it does not mean that `main` does it today.
+> **VimAction is being rebuilt.** `main` carries commands out by sending the app's own keyboard shortcuts, without reading the text. Visual mode, `aw` and the quote and bracket objects don't work yet, and some edits go wrong at the edge of a line: see [What the shortcuts can't do](#what-the-shortcuts-cant-do).
 
 > **Status legend**
 >
 > | Mark | Meaning |
 > |:----:|---------|
-> | ✅ | Part of the target, and carried out by the editing code now being replaced |
-> | 🚧 | Only part of the entry is ✅ — see Notes |
+> | ✅ | Works on `main` |
+> | 🚧 | Only part of the entry works — see Notes |
 > | 📅 | Planned |
 > | ❌ | Not planned |
 
@@ -21,9 +21,9 @@ VimAction starts in **Insert mode** — your normal typing is untouched until yo
 |------|-----|----|:------:|-------|
 | Insert | `Esc` | Normal | ✅ | |
 | Normal | `i` `a` `I` `A` `o` `O` | Insert | ✅ | See [Normal Mode](#normal-mode) |
-| Normal | `v` / `V` | Visual (char / line) | ✅ | |
-| Visual | `Esc` | Normal | ✅ | Clears the selection |
-| Visual | `v` / `V` (same kind again) | Normal | ✅ | |
+| Normal | `v` / `V` | Visual (char / line) | 📅 | You stay in Normal mode |
+| Visual | `Esc` | Normal | 📅 | Clears the selection |
+| Visual | `v` / `V` (same kind again) | Normal | 📅 | |
 | Normal / Visual | *modifier shortcut* (e.g. `Cmd+Space`) | Insert | ✅ | Unmapped `Cmd`/`Opt` shortcuts pass through **and** escape to Insert, so typing right after Spotlight/Raycast just works. Configurable. |
 | Insert | `jk` | Normal | ❌ | Explored, deferred indefinitely |
 
@@ -32,6 +32,8 @@ VimAction starts in **Insert mode** — your normal typing is untouched until yo
 Insert mode is transparent: every key passes through to the app unchanged, except `Esc` (and `Ctrl-[`) which enters Normal mode.
 
 ## Normal Mode
+
+**Outside a text field** (a file list, a web page), only motions and scrolling are sent. Edits, paste, undo, redo and `o` / `O` do nothing, because a shortcut meant for text could delete or undo something else there. `0`, `^`, `$`, `I` and `A` do nothing either, because their shortcuts go back and forward in a browser. The same applies while VimAction can't tell what has the focus, just after switching apps. The other motions are still keyboard shortcuts, so they can mean something else outside text: in Finder, `gg` and `G` send `Cmd-↑` / `Cmd-↓`, which open the parent folder and the selected item.
 
 ### Motions
 
@@ -49,14 +51,16 @@ Motions move the cursor. Every motion accepts a `[count]` prefix (`3w` = three w
 
 | Key | Action | Status | Notes |
 |-----|--------|:------:|-------|
+| `i` `a` `I` `A` | Insert before / after the cursor, at the line start / end | ✅ | |
+| `o` / `O` | Open a line below / above | ✅ | Sends `Shift-Return`, since a plain `Return` sends the message in many apps. Does nothing in a single-line field |
 | `x` | Delete character(s) under cursor | ✅ | `3x` deletes 3 characters as one edit |
 | `s` / `S` | Substitute character(s) / line(s) | ✅ | Shorthand for `cl` / `cc`; both finish in Insert mode. Counts are valid — `3s` substitutes 3 characters, `3S` 3 lines |
 | `D` / `C` / `Y` | Delete / change / yank to end of line | ✅ | Shorthand for `d$` / `c$` / `y$`; `C` finishes in Insert mode. A count (`3D`, `3C`, `3Y`) is invalid — Vim's multi-line meaning is not supported. `Y` follows Neovim (`y$`), not Vim's `yy` |
-| `p` / `P` | Paste after / before | ✅ | Uses the system clipboard; `3p` pastes 3 copies as one edit |
+| `p` / `P` | Paste after / before | ✅ | Uses the system clipboard; `3p` pastes 3 copies. What VimAction deleted or yanked as lines pastes as lines; other text pastes as lines if it ends with a newline |
 | `u` | Undo | ✅ | Delegates to the app's native undo; `3u` undoes 3 times |
 | `Ctrl-r` | Redo | ✅ | Delegates to the app's native redo |
-| `Ctrl-d` / `Ctrl-u` | Scroll half page down / up | ✅ | Scroll counts are capped at 33 |
-| `Ctrl-f` / `Ctrl-b` | Scroll full page down / up | ✅ | Scroll counts are capped at 33 |
+| `Ctrl-d` / `Ctrl-u` | Scroll half page down / up | ✅ | Moves the cursor 15 lines. Scroll counts are capped at 33 |
+| `Ctrl-f` / `Ctrl-b` | Scroll full page down / up | ✅ | Moves the cursor 30 lines. Scroll counts are capped at 33 |
 | `Ctrl-e` / `Ctrl-y` | Scroll line down / up | 📅 | |
 
 ### Operators — the composable grammar
@@ -98,11 +102,12 @@ Each cell answers: can this operator take this target?
 
 **Count rules** (per row):
 
+- `$` as a target: a count makes the command do nothing (`d3$`), since reaching the lines below isn't supported.
 - Motions: counts multiply — `2d3w` deletes 6 words.
 - `gg` / `G` targets: any count makes the command invalid (absolute line targets like Vim's `d3G` are not supported).
 - Text objects: counts are not accepted (`d2iw` is invalid).
 
-**Note on `cw`:** as in Vim, `cw` is special-cased — it changes to the *end* of the word under the cursor (like `ce`), not to where `dw` would delete (on whitespace it changes just the remaining whitespace, also like Vim).
+**Note on `cw`:** as in Vim, `cw` is special-cased — it changes to the *end* of the word under the cursor (like `ce`), not to where `dw` would delete. Unlike Vim, on whitespace it changes through the end of the next word.
 
 #### Text object keys
 
@@ -117,24 +122,40 @@ Text objects come after an operator plus `i` (inner) or `a` (around):
 | `{` `}` `B` | Braces | 📅 | |
 | `<` `>` | Angle brackets | 📅 | |
 
-The engine already reads every key in this table. `aw` and the quote and bracket objects were never carried out in an app, although this table used to mark them as supported.
+The engine already reads every key in this table; `aw` and the quote and bracket objects do nothing in an app.
 
 ## Visual Mode (char & line)
+
+**Not on `main` yet:** `v` and `V` leave you in Normal mode. This is how it will behave.
 
 Enter with `v` (character-wise) or `V` (line-wise) from Normal mode. Motions extend the selection instead of moving the cursor; operators act on the selection immediately — there is no operator-pending state, so a leading count before an operator is simply ignored (`3d` deletes the selection).
 
 | Key | Action | Status | Notes |
 |-----|--------|:------:|-------|
-| *(any motion)* | Extend selection | ✅ | Same motion set and counts as Normal mode |
-| `v` / `V` | Switch char ↔ line, or exit if already in that kind | ✅ | The selection anchor is kept when switching |
-| `d` / `x` | Delete selection → Normal | ✅ | |
-| `c` | Change selection → Insert | ✅ | |
-| `s` | Change selection → Insert | ✅ | Same as `c` |
-| `S` | Change the selected **lines** → Insert | ✅ | In character-wise Visual the selection expands to whole lines first, like pressing `V` then `c` |
-| `y` | Yank selection → Normal | ✅ | The selection highlight is cleared, like in Vim |
-| `Esc` | Clear selection → Normal | ✅ | |
+| *(any motion)* | Extend selection | 📅 | Same motion set and counts as Normal mode |
+| `v` / `V` | Switch char ↔ line, or exit if already in that kind | 📅 | The selection anchor is kept when switching |
+| `d` / `x` | Delete selection → Normal | 📅 | |
+| `c` | Change selection → Insert | 📅 | |
+| `s` | Change selection → Insert | 📅 | Same as `c` |
+| `S` | Change the selected **lines** → Insert | 📅 | In character-wise Visual the selection expands to whole lines first, like pressing `V` then `c` |
+| `y` | Yank selection → Normal | 📅 | The selection highlight is cleared, like in Vim |
+| `Esc` | Clear selection → Normal | 📅 | |
 
 Text objects (`iw`, `i(`, …) are not available in Visual mode.
+
+## What the shortcuts can't do
+
+VimAction doesn't read the text, so it can't see where the cursor is. These follow from that:
+
+- **Line edges.** `x`, `s` or `dl` at the end of a line takes the newline and joins the next line; `dh` at the start of a line does the same with the line above. `dw` on the last word of a line takes the newline too.
+- **The wrong line.** With the cursor after the last character of a line, which is where `Esc` leaves it when you were typing there, `a` goes to the start of the next line, and `p` of characters pastes there. On an empty or blank line, `^` and `I` go to the next line's first word, and `I` starts typing there. `d^` or `c^` on an empty line deletes the newline.
+- **Words.** `diw` with the cursor on a space or punctuation mark takes the next word. `dw` or `yw` inside the last word of the text takes that word from its start, including the letters before the cursor.
+- **Nothing to select.** `D` at the end of a line, or `dw` at the start of the last word of the text, selects nothing. Some apps then cut the whole line. `Y`, `y$` or `yw` with nothing to select also moves the cursor one character left.
+- **First and last line.** `dk` on the first line and `dj` on the last still delete a line. `dgg` on the last line leaves that line, and `dG` leaves an empty one.
+- **Pasting the last line.** A line copied from the very end of the text has no newline, so `p` or `P` joins it to the line you paste it on. On the last line, `p` pastes whole lines above it.
+- **Wrapped text.** A "line" is a line on screen, so in wrapped text `dd` takes one row of a paragraph.
+- **Switching apps.** If another app comes to the front while a long command is still being sent, VimAction sends nothing more, so what it had selected stays selected in the first app. A panel that takes the keys without switching apps, such as Spotlight, isn't noticed.
+- **Keys the app treats differently.** An app that gives an arrow shortcut another meaning gets that meaning.
 
 ## Planned — v2+ backlog
 

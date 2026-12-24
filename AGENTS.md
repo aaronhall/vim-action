@@ -5,7 +5,8 @@ Guidance for coding agents working in this repository. This file is self-contain
 
 A macOS menu bar background app that adds system-wide Vim key bindings (Swift/SwiftUI, Xcode).
 
-**The editing code is being rebuilt, so `main` can't edit text yet** (aaronhall/vim-action#29).
+**The editing code is being rebuilt** (aaronhall/vim-action#29): `main` edits through app shortcuts, and
+Visual mode, `aw` and the quote and bracket objects don't work yet.
 
 This repo is a fork of upstream VimAction (pilyang/vim-action). The fork does not ship releases:
 it is built and installed locally on a Mac with Xcode (see [Local build and install](#local-build-and-install)).
@@ -159,9 +160,14 @@ While the engine waits, it swallows every key; holding them instead is aaronhall
 Plain `i` and `Esc` from Insert need no action, so they switch at once. Resetting the engine cancels
 the running action and ignores its outcome.
 
-**The default executor, `PlaceholderExecutor`, answers `unsupported` to everything**, because the
-code that carries actions out is being rebuilt. To write a real one, read the doc comments on
-`ActionPerforming`, `ActionOutcome`, `FocusTarget` and `VimAction`; they are the whole contract.
+**The app's executor is `ShortcutExecutor`** (`AppState` injects it). It sends the app's own keyboard
+shortcuts and never reads the text; `ShortcutPlan` holds the sequences, tried in real apps by
+upstream. Away from an input box it only moves and scrolls (and not with `Cmd-←` or `Cmd-→`, which
+go back and forward in a browser), and it answers `unsupported` to Visual mode, `aw` and the quote
+and bracket objects. A controller built without an executor gets
+`PlaceholderExecutor`, which sends nothing and answers `unsupported`. To write another executor, read
+the doc comments on `ActionPerforming`, `ActionOutcome`, `FocusTarget` and `VimAction`; they are the
+whole contract.
 
 Core invariant: interpretation (the engine) and execution are separate; the engine knows nothing
 about how actions are carried out. Engine logic is tested with `swift test`, without macOS. New
@@ -175,9 +181,9 @@ Around that path:
 - `FocusedElementResolver` caches the focused element's family off the main thread, through
   `AXRead`.
 - Safety: `KillSwitchTap` (its own tap and thread), the tap watchdog, `ExecutionAbortLatch`
-  (cuts off a burst being posted) and `FailureBurstCounter` (turns interception off after repeated
-  `failed` outcomes). Nothing consumes the latch until execution is rebuilt; aaronhall/vim-action#31
-  decides whether it stays.
+  (would cut off a burst being posted) and `FailureBurstCounter` (turns interception off after repeated
+  `failed` outcomes). Nothing consumes the latch, since `ShortcutExecutor` stops on task cancellation;
+  aaronhall/vim-action#31 decides whether it stays.
 - UI: the menu bar icon shows the mode; the settings window, launch at login, Dock icon and
   onboarding are all there is besides.
 
@@ -194,7 +200,8 @@ instructions.
 **Injection seams.** To see what would be executed and to choose the outcome, inject a
 `RecordingExecutor` as `EventTapController(executor:)`, and wait for `runningAction` before asserting;
 `frontmostAppGate:` and `focusedElement:` go in the same way. For synthetic output, inject a collector into `ActionExecutor(postEvent:)` and assert on key
-codes, flags and the marker (creating a `CGEvent` doesn't need TCC, so this runs headless). Its
+codes, flags and the marker; `ShortcutExecutor` also takes the pasteboard, the layout's command keys and
+the pause between keys (creating a `CGEvent` doesn't need TCC, so this runs headless). Its
 default posts real events, so a test must never use it. For the config layer, inject in-memory
 implementations of `ConfigLoader.FileSystem` and `ConfigSeeder.FileSystem`. **No test may touch the
 real `~/.config`.**

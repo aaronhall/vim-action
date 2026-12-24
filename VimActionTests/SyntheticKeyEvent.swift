@@ -5,17 +5,7 @@
 
 import CoreGraphics
 import Testing
-
-/// One key press as fixtures write it: a virtual key code plus modifier flags.
-struct KeyStroke: Equatable, Sendable {
-    let keyCode: CGKeyCode
-    let flags: CGEventFlags
-
-    init(_ keyCode: Int, _ flags: CGEventFlags = []) {
-        self.keyCode = CGKeyCode(keyCode)
-        self.flags = flags
-    }
-}
+@testable import VimAction
 
 /// Synthetic keyDown using only layout-invariant special keys — drives the tap path without
 /// depending on QWERTY. Shared by tests that drive the controller (safety mechanisms, marker,

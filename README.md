@@ -5,7 +5,7 @@
 # VimAction
 
 > [!IMPORTANT]
-> **VimAction is being rebuilt, and `main` can't edit text yet.** It still intercepts keys and tracks the mode: in Normal and Visual mode your Vim keys are swallowed and nothing happens to the text. Don't install a build of `main` to work with. Upstream's release still edits text, and the code removed here is in git history at commit `3924469`.
+> **VimAction is being rebuilt, and `main` is missing features.** It moves and edits by sending the app's own keyboard shortcuts. Visual mode, `aw` and the quote and bracket objects don't work yet, and some edits go wrong at the edge of a line ([details](docs/KEYBINDINGS.md#what-the-shortcuts-cant-do)). Upstream's release has the full set, and the code removed here is in git history at commit `3924469`.
 
 **System-wide Vim keybindings for macOS.** A menu bar app that brings modal editing — Normal and Visual modes, operators, text objects — to almost every place you type on your Mac: Notion, Slack, Apple Notes, Mail, Safari, and more. Free and open source.
 
@@ -82,7 +82,7 @@ If anything ever misbehaves, **`Ctrl-Option-Cmd-Esc` is the kill switch** — it
 
 ## Keybindings
 
-The vocabulary VimAction is being rebuilt to support. The engine already interprets it; none of it edits text on `main` yet:
+Visual mode, `aw` and the quote and bracket objects are being rebuilt and don't work on `main` yet; the rest does, in the fields your app's keyboard shortcuts can edit:
 
 | Keys | What they do |
 |------|--------------|
@@ -90,7 +90,7 @@ The vocabulary VimAction is being rebuilt to support. The engine already interpr
 | `i a I A o O` | Enter Insert mode |
 | `x` · `s` `S` · `D` `C` `Y` · `p P` · `u` · `Ctrl-r` | Delete, substitute, change, yank, paste, undo, redo |
 | `d` `c` `y` + motion / text object | Operators — `dw`, `3dd`, `diw`, `dG`, … |
-| `v` / `V` | Visual / Visual Line selection |
+| `v` / `V` | Visual / Visual Line selection (not yet) |
 | `Ctrl-d` `Ctrl-u` / `Ctrl-f` `Ctrl-b` | Scroll half / full page |
 | `Esc` or `Ctrl-[` | Back to Normal mode |
 
@@ -118,7 +118,7 @@ An app that intercepts every keystroke has to earn trust. VimAction is built acc
 
 ## How it works
 
-Keys enter through a single `CGEventTap` and are normalized into layout-independent key values. A pure Swift mode engine ([`Packages/VimActionCore`](Packages/VimActionCore), no macOS dependency) interprets them into abstract Vim actions — it knows nothing about how they execute. The part that carries those actions out in the focused app is being rebuilt: on `main` they are only logged.
+Keys enter through a single `CGEventTap` and are normalized into layout-independent key values. A pure Swift mode engine ([`Packages/VimActionCore`](Packages/VimActionCore), no macOS dependency) interprets them into abstract Vim actions — it knows nothing about how they execute. Each action is then carried out in the focused app by sending its own keyboard shortcuts (selecting with Shift and the arrows, then cutting or copying), without reading the text.
 
 ## Development
 

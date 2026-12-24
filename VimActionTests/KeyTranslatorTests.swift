@@ -169,6 +169,11 @@ let reverseLookupFixtures: [ReverseLookupFixture] = [
         name: "Dvorak: all 4 keys rearranged",
         inputSourceID: "com.apple.keylayout.Dvorak",
         expected: ["z": 44, "x": 11, "c": 34, "v": 47]),
+    // Types Dvorak, but QWERTY while Command is held, which is what a shortcut sees.
+    .init(
+        name: "Dvorak – QWERTY ⌘: the QWERTY positions",
+        inputSourceID: "com.apple.keylayout.DVORAK-QWERTYCMD",
+        expected: ["z": 6, "x": 7, "c": 8, "v": 9]),
 ]
 
 /// Asserts the reverse lookup (`commandKeyCodes(in:)`) against **real layout data** — the data comes from

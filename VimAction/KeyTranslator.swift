@@ -130,8 +130,8 @@ enum KeyTranslator {
     /// translation does not cover output: a synthetic shortcut names an ANSI keycode and the target
     /// app reinterprets it with the active layout, so without substitution `u`'s `Cmd-Z` becomes `Cmd-W`
     /// (close window) on AZERTY (`20260806_non-qwerty-command-key-handling.md`). When true, no substitution
-    /// is needed; `commandKeyCodes` substitution is for non-QWERTY only. Nothing reads either until the
-    /// editing code is rebuilt.
+    /// is needed. Only tests read this: `ShortcutExecutor` substitutes from `commandKeyCodes` on every
+    /// layout, which on QWERTY gives the ANSI codes back.
     ///
     /// It is meant to be read off main, so it is a lock box. Why the initial value is true: the value is
     /// updated whenever the translate path (main) fills the layout cache, and actions only ever come from
@@ -154,7 +154,9 @@ enum KeyTranslator {
             (UInt16(kVK_ANSI_Z), "z"), (UInt16(kVK_ANSI_X), "x"),
             (UInt16(kVK_ANSI_C), "c"), (UInt16(kVK_ANSI_V), "v"),
         ]
-        let matches = expected.allSatisfy { character(for: $0.0, shifted: false) == $0.1 }
+        let matches = expected.allSatisfy {
+            character(for: $0.0, shifted: false, command: true) == $0.1
+        }
         qwertyCommandKeysBox.withLock { $0 = matches }
         // The reverse lookup is refreshed on the same trigger — the check and the table must share a
         // lifecycle to leave no window for divergence. If the behavior check above cleared the cache
@@ -165,9 +167,9 @@ enum KeyTranslator {
     }
 
     /// Reverse lookup table of the keycodes that produce the synthetic command key characters (`z/x/c/v`)
-    /// in the current layout — the input with which, on non-QWERTY, execution substitutes the logical
-    /// ANSI keycodes (6/7/8/9) right before posting. The lock box, refresh timing and initial value all
-    /// follow the same logic as `hasQwertyCommandKeys`
+    /// with Command held, in the current layout — the input with which, on non-QWERTY, execution
+    /// substitutes the logical ANSI keycodes (6/7/8/9) right before posting. The lock box, refresh timing
+    /// and initial value all follow the same logic as `hasQwertyCommandKeys`
     /// (`20260806_non-qwerty-command-key-handling.md`).
     private nonisolated static let commandKeyCodesBox = OSAllocatedUnfairLock<
         [Character: CGKeyCode]
@@ -179,9 +181,9 @@ enum KeyTranslator {
         commandKeyCodesBox.withLock { $0 }
     }
 
-    /// Finds the keycodes that produce `z/x/c/v` in the layout data — a single pass over keycodes 0–50
-    /// (the ANSI character area), the first keycode per character, stopping early once all 4 are found
-    /// (QWERTY finishes at keycode 9). A character that is not found has no entry — execution must hold back
+    /// Finds the keycodes that produce `z/x/c/v` with Command held in the layout data — a single pass over
+    /// keycodes 0–50 (the ANSI character area), the first keycode per character, stopping early once all 4
+    /// are found (QWERTY finishes at keycode 9). A character that is not found has no entry — execution must hold back
     /// only the actions that need that character. Shifted output is not checked — redo (`Shift-Cmd-Z`) just
     /// adds the Shift flag to the z keycode.
     ///
@@ -192,7 +194,8 @@ enum KeyTranslator {
         var codes: [Character: CGKeyCode] = [:]
         for keyCode: UInt16 in 0...50 {
             guard
-                let character = try? character(for: keyCode, shifted: false, layoutData: layoutData),
+                let character = try? character(
+                    for: keyCode, shifted: false, command: true, layoutData: layoutData),
                 wanted.contains(character), codes[character] == nil
             else { continue }
             codes[character] = CGKeyCode(keyCode)
@@ -202,10 +205,13 @@ enum KeyTranslator {
     }
 
     /// keycode → character translation with the current ASCII-capable layout.
-    private static func character(for keyCode: UInt16, shifted: Bool) -> Character? {
+    private static func character(
+        for keyCode: UInt16, shifted: Bool, command: Bool = false
+    ) -> Character? {
         guard let layoutData = currentLayoutData() else { return nil }
         do {
-            return try character(for: keyCode, shifted: shifted, layoutData: layoutData)
+            return try character(
+                for: keyCode, shifted: shifted, command: command, layoutData: layoutData)
         } catch let error as TranslationFailure {
             // An API failure is a setup problem — the cached data may be the cause. Keeping it would mean
             // never translating again, so drop it and let the next key look it up fresh (restoring the
@@ -228,12 +234,14 @@ enum KeyTranslator {
     /// keycode → character translation with the given layout data — the live path, the reverse lookup and
     /// tests share the same translation body.
     ///
-    /// Only shift is applied when deriving the base character — mixing in ctrl/opt/cmd/capsLock yields a
-    /// control character for combinations like `Ctrl-d` and loses the base.
+    /// For typed keys only shift is applied when deriving the base character — mixing in ctrl/opt/cmd/capsLock
+    /// yields a control character for combinations like `Ctrl-d` and loses the base. `command` is for looking
+    /// up shortcuts: a layout such as "Dvorak – QWERTY ⌘" types different letters while Command is held.
     private static func character(
-        for keyCode: UInt16, shifted: Bool, layoutData: Data
+        for keyCode: UInt16, shifted: Bool, command: Bool = false, layoutData: Data
     ) throws -> Character? {
-        let modifierKeyState: UInt32 = shifted ? UInt32((shiftKey >> 8) & 0xFF) : 0
+        let modifiers = (shifted ? shiftKey : 0) | (command ? cmdKey : 0)
+        let modifierKeyState = UInt32((modifiers >> 8) & 0xFF)
         var deadKeyState: UInt32 = 0
         var chars = [UniChar](repeating: 0, count: 4)
         var length = 0
