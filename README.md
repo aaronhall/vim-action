@@ -28,7 +28,7 @@ This fork publishes no releases, no Homebrew cask, and no Developer ID-signed or
 
 **Requirements.** The app runs on macOS 14 or later (its deployment target), but you cannot build it on that Mac. Building needs Xcode 26 or later, the first release with Swift 6.2, which the engine package requires (`swift-tools-version: 6.2`), and Xcode 26 requires a Mac running macOS Sequoia 15.6 or later. CI builds with Xcode 26.6 on macOS 26, and the fork's author uses Xcode 27.2. `xcodebuild` needs the full Xcode app selected, not only the Command Line Tools: `xcode-select -p` should print a path inside `Xcode.app`.
 
-**Upstream's app has the same file name.** Upstream's build is also `VimAction.app`, so the steps below install this fork next to it, as `/Applications/VimAction Dev.app`. Don't copy a local build over `/Applications/VimAction.app`. Run only one of the two at a time, since both would intercept your keyboard; they share `~/.config/vim-action`.
+**Upstream's app has the same file name.** Upstream's build is also `VimAction.app`, so the steps below install this fork next to it, as `/Applications/VimAction Dev.app`. Don't copy a local build over `/Applications/VimAction.app`. Run only one of the two at a time, since both would intercept your keyboard; they share `~/.config/vim-action`. Turn on "Launch at login" in only one of them, or the next login starts both.
 
 ```sh
 git clone https://github.com/aaronhall/vim-action.git

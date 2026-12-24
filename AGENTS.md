@@ -81,8 +81,9 @@ xcodebuild build -project VimAction.xcodeproj -scheme VimAction -configuration R
   CODE_SIGN_ENTITLEMENTS=signing/local.entitlements CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="VimAction Local Signing"
 
-# Run only one VimAction at a time, since both would intercept the keyboard. Quit the dev build
-# and the upstream release by path: the two share a process name, so `pkill -x` can't tell them apart.
+# Run only one VimAction at a time, since both would intercept the keyboard, and turn on "Launch at
+# login" in only one of them. Quit the dev build and the upstream release by path: the two share a
+# process name, so `pkill -x` can't tell them apart.
 pkill -f '/Applications/VimAction Dev\.app/Contents/MacOS/'
 pkill -f '/Applications/VimAction\.app/Contents/MacOS/'
 
@@ -93,7 +94,8 @@ open '/Applications/VimAction Dev.app'
 ```
 
 To go back to the upstream release, quit the dev build and open `/Applications/VimAction.app`. Both
-read and write the same `~/.config/vim-action`.
+read and write the same `~/.config/vim-action`. Turn on "Launch at login" in only one of the two,
+or the next login starts both.
 
 The overrides apply only to the command they're typed on, so CI and fresh clones need no
 certificate:
@@ -130,10 +132,10 @@ The app asks for **Accessibility only** at runtime through TCC (no Input Monitor
 is off).
 
 A build signed with the [stable identity](#one-time-setup-a-stable-signing-identity) keeps its grant
-across rebuilds. With an ad-hoc signed build, **every rebuild changes the code signature's hash (cdhash), which
-invalidates the existing TCC grant.** The checkbox in System Settings can still look on, but it
-belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar glyph shows
-`square.dashed`). To recover:
+across rebuilds. With an ad-hoc signed build, **every rebuild changes the code signature's hash
+(cdhash), which invalidates the existing TCC grant.** The checkbox in System Settings can still look
+on, but it belongs to the old build, so `AXIsProcessTrusted()` returns false (the menu bar glyph
+shows `square.dashed`). To recover:
 
 ```bash
 # Ask the user first. Reset the stale TCC entry, then launch the app and have the user grant

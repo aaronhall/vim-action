@@ -58,7 +58,7 @@ Sign your local builds with a certificate of your own. You set it up once, and n
    open '/Applications/VimAction Dev.app'
    ```
 
-   Never copy a local build over `/Applications/VimAction.app`: that is where upstream's release lives. Run only one of the two at a time. They share `~/.config/vim-action`.
+   Never copy a local build over `/Applications/VimAction.app`: that is where upstream's release lives. Run only one of the two at a time, and turn on "Launch at login" in only one of them, or the next login starts both. They share `~/.config/vim-action`.
 
 4. Grant access in System Settings. If an earlier build left a stale entry there, run the `tccutil reset` command above first. Later builds signed the same way keep the grant.
 
