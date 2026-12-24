@@ -1,115 +1,200 @@
-# Accessibility 어댑터
+---
+last-verified: 2026-12-13
+paths:
+  - VimAction/AXWriter.swift
+  - VimAction/AXWriteEffects.swift
+  - VimAction/AXWriteOutcome.swift
+  - VimAction/FocusedTextOffsets.swift
+  - VimAction/AXElementSnapshot.swift
+---
 
-- **Last updated**: 2026-08-20 (문서 분할 — [strategy-dispatch.md](strategy-dispatch.md)에서 이관 + 낡은 문언 갱신: `.illegalArgument` 재심사 종결 반영, Notion 제외 수단을 거부 목록으로 정정)
+# Accessibility adapter
 
-## 현재 구조
+## Flow
 
-실행 수단은 **범위/캐럿 쓰기(`AXSelectedTextRange`) 하나뿐**이다 — 텍스트 쓰기(`AXSelectedText`)는 채택하지 않았다. 클립보드를 채우는 주체가 앱(`Cmd-X`/`Cmd-C`)이어야 리치 클립보드·앱 undo 스택 등록이 보존된다 ([20260808_ax-edit-select-then-operator-delegate.md](../../decisions/references/20260808_ax-edit-select-then-operator-delegate.md)). 쓰기는 **`AXWriter`가 단독 소유**한다(프리미티브당 단일 통로 — [reentrancy-and-safety.md](reentrancy-and-safety.md)): seam은 `@Sendable (AXUIElement, String, CFTypeRef) -> AXError`, 요소는 반드시 `AXRead.focusedElement` 경유(50ms 상수 상속)로 액션당 1회 lazy·memo이며, 읽기·계산·쓰기가 **같은 요소 핸들·같은 게시 큐에서 동기**라 keyboard의 "낡은 읽기" 문제가 구조적으로 없다 ([20260808_ax-writer-per-primitive-channel.md](../../decisions/references/20260808_ax-writer-per-primitive-channel.md)).
+```mermaid
+flowchart TD
+    A["VimAction"] --> U{"usesAXWrite<br/>(the single check of the delegation table)"}
+    U -->|no| K["keyboard mapping (.groups)"]
+    U -->|yes| R["element and window reads<br/>AXElementSnapshot → AXWindowSnapshot(4096)"]
+    R -->|element or read failure| X[".axUnavailable<br/>skip + fold the rest of execute"]
+    R --> O{"FocusedTextOffsets"}
+    O -->|.invalid| S["honest skip"]
+    O -->|.unproven| K
+    O -->|range| P{"any delegated part?"}
+    P -->|none| AX[".ax — AXWriter write"]
+    P -->|some| H[".hybrid — prefix write → read-back verification → post delegated groups"]
+```
 
-### 위임 표
+The AX path is not a separate adapter type but a sibling case inside the single execution driver of `KeyboardAdapter`. Its place in dispatch and the auto verdict are in [strategy-dispatch.md](strategy-dispatch.md) and [auto-strategy-probe.md](auto-strategy-probe.md), the window read primitives in [focus-and-dispatch-reads.md](focus-and-dispatch-reads.md), and the keyboard refinement after an `.unproven` delegation in [keyboard-adapter.md](keyboard-adapter.md).
 
-골격 규칙은 "명령 매퍼 계열 = 위임, 모션·편집·Visual 매퍼 계열 = AX" ([20260808_ax-delegation-table-single-driver.md](../../decisions/references/20260808_ax-delegation-table-single-driver.md)):
+## Write channel — `AXWriter`
 
-| 액션 | 실행 |
+- The only means of execution is a range or caret write to `AXSelectedTextRange`. Text writes (`AXSelectedText`) are not used
+- `AXWriter` is the only caller of `AXUIElementSetAttributeValue`. Its seam is `@Sendable (AXUIElement, String, CFTypeRef) -> AXError`, and it returns the `AXError` raw
+- It takes the element as an `AXUIElement`, not a pid, and the element always comes from `AXRead.focusedElement` — the 50ms messaging timeout is inherited by writes too
+- The element is read lazily once per action and memoized (`AXElementSnapshot`), and the window read (`AXWindowSnapshot`) also takes that element, not a pid
+- Read, computation and write run synchronously on the same element handle and the same post queue, so keyboard's "stale read" problem does not exist here
+
+> **why:** Rich clipboard contents and the app's undo registration survive only when the app itself fills the clipboard (`Cmd-X`/`Cmd-C`) ([20260809_ax-writes-position-delegates-commands.md](../../decisions/references/20260809_ax-writes-position-delegates-commands.md)). Auditability comes from "one owner per primitive". `ActionExecutor` exists for the marker, and AX writes never come back to the tap and have no notion of a marker, so they do not go there ([reentrancy-and-safety.md](reentrancy-and-safety.md) invariant 1). Using the same element handle means that when focus moves between the read and the write, the write does not land on the wrong element.
+
+## Delegation table
+
+Skeleton rule: the command mapper family is delegated; the motion, edit and Visual mapper families are AX writes.
+
+| Action | Execution |
 |---|---|
-| `.move` (j/k 제외 + append 2) | AX 캐럿 쓰기 |
-| `.move(.lineUp/.lineDown)` | 위임 — 오프셋 대입은 희망 열(desired column)을 잃는다 |
-| `.edit` 전 범위 | 하이브리드 — AX 범위 선택(**되읽어 검증** 후) + `Cmd-X`/`Cmd-C` 1타 위임. yank collapse는 **게시 `←`** — AX 캐럿 쓰기는 게시를 상시 이겨 빈 복사가 된다 ([20260808_ax-collapse-posted-arrow-not-caret-write.md](../../decisions/references/20260808_ax-collapse-posted-arrow-not-caret-write.md)) |
-| Visual 4종 | AX 범위 쓰기 |
-| `.clearSelection` | **게시 `←` 유지** — `[yank, clearSelection]`에서 동기 AX 쓰기가 `Cmd-C` 게시를 상시 이긴다(위 결정과 같은 근거) |
-| `.openLine` | 하이브리드 — AX 위치 접두(**논리** 줄 끝/줄 시작) + `Return` 위임(`O`는 `Return, ↑`). 자동 들여쓰기·리스트 연속은 Return만 태우고, `.textField` 게이트는 위임분 안에 있다 |
-| `.paste` | 하이브리드 — AX 위치 접두 + `Cmd-V`×count 위임. **마지막 줄(뒤 개행 없음)의 linewise after는 문서 끝 캐럿 + `[Return, Cmd-V]` 원자 그룹**(끝 개행 1개 편차 수용 — [20260808_last-line-linewise-paste-return-synthesis.md](../../decisions/references/20260808_last-line-linewise-paste-return-synthesis.md)). 단 **그 합성만은 `o`/`O`와 같은 두 게이트를 지난다** — 계열 `.textField`(`Return`이 submit)와 프로파일 `open_line: disabled`. 어느 쪽이든 위임으로 강등하며 결과는 현행 `P` 퇴행 ([20260809_newline-synthesis-gates.md](../../decisions/references/20260809_newline-synthesis-gates.md)) |
-| `.undo`/`.redo` (AX API 없음) · `.scroll` | 위임 |
-| quote/pair | 양쪽 미지원 유지 (패리티만) |
-| 계열 `.nonText`/`.unresolved` | **전 액션 keyboard 강등** — AX 대입은 텍스트 요소 전제 |
+| `.move` (except `j`/`k`, including the two append forms) | AX caret write |
+| `.move(.lineUp/.lineDown)` | Delegated — assigning an offset loses the desired column |
+| `.edit`, all ranges | Hybrid — AX range selection (after read-back verification) + one delegated `Cmd-X`/`Cmd-C` stroke. The yank collapse is a `←` in the same post stream |
+| The four Visual actions | AX range write |
+| `.clearSelection` | Posted `←` — an AX caret write always overtakes the preceding posted `Cmd-C` and makes an empty copy (measured). A `←` on an exactly selected range lands at the range start |
+| `.openLine` | Hybrid — AX position prefix (logical line end/start) + delegated `Return` (`O` is `Return, ↑`). The `.textField` gate sits in the delegated part |
+| `.paste` | Hybrid — AX position prefix + delegated `Cmd-V`×count. A linewise paste after the last line is a caret at the document end + the atomic group `[Return, Cmd-V]` (a deviation of one trailing newline accepted) |
+| `.undo`/`.redo`, `.scroll` | Delegated — AX has no matching primitive |
+| quote/pair objects | Unsupported on both sides (parity) |
+| Family `.nonText`/`.unresolved` | Every action demoted to keyboard — AX assignment presumes a text element |
 
-### 하이브리드 규칙
+- The `Return` that `p` synthesizes on the last line passes the same two gates as `o`/`O` (family `.textField`, profile `open_line: disabled`). If caught, it is demoted to delegation and the result is the existing `P` regression. The line of defense is `CommandKeyMapper.pasteDelegatedGroups`
+- If the profile's `motions:` holds a motion the action names, the action takes the keyboard path (the four-clause check is in [strategy-dispatch.md](strategy-dispatch.md))
 
-하이브리드·위임은 **액션 단위 all-or-nothing**이다. 순서는 항상 "동기 AX 쓰기 → 게시"이며, 그 안전 근거는 구조 보장이 아니라 **지연 마진 + 되읽어 검증**이다(쓰기 `.success`가 적용 완료를 뜻하지 않는 앱이 실측됨 — [20260808_ax-readback-verify-convergence-poll.md](../../decisions/references/20260808_ax-readback-verify-convergence-poll.md)). 역방향("게시 → 동기 AX 쓰기")은 상시 역전이 실측돼 금지다 — collapse 계열이 게시 `←`로 남는 이유(위 표).
+## Hybrid rules
 
-**접두 실패는 세 축으로 갈린다** ([20260808_hybrid-prefix-failure-axes-clarified.md](../../decisions/references/20260808_hybrid-prefix-failure-axes-clarified.md)): 오프셋 증명 실패(`unproven`)만 keyboard 위임(쓰기 시도 전이라 이중 실행 불가 — 액션 통째, 맨 `Cmd-V`/`Return` 금지), 요소·읽기 실패는 `.axUnavailable` 스킵, 쓰기 시도 후 실패·검증 실패는 폴백 없음(아래 실패 처리). **접두 쓰기(및 되읽어 검증)와 첫 게시 그룹 사이에는 중단 질의가 없다** — 원자 그룹 ④ ([20260808_hybrid-prefix-atomic-with-first-group.md](../../decisions/references/20260808_hybrid-prefix-atomic-with-first-group.md)). `unproven` 편집 위임은 이미 읽은 AX 창(4096)의 `FocusedText`를 keyboard 정확화에 그대로 전달한다 — 한 액션은 창을 한 번만 읽는다 ([20260808_ax-unproven-edit-delegation-reuses-ax-window.md](../../decisions/references/20260808_ax-unproven-edit-delegation-reuses-ax-window.md)). AX 접두는 합성 이벤트가 아니라 페이싱 비대상이고, 비-QWERTY 게이트·치환은 위임 행에만 적용된다.
+- Hybrid and delegation are all-or-nothing per action. The order is always "synchronous AX write → post"; the reverse is forbidden
+- There is no abort query between the prefix write (and its read-back verification) and the first posted group — atomic group ④ ([reentrancy-and-safety.md](reentrancy-and-safety.md))
+- An `.unproven` edit delegation hands the `FocusedText` of the 4096 window it already read straight to the keyboard refinement — one action reads the window only once
+- The AX prefix is not a synthetic event, so it is not subject to pacing. The non-QWERTY gate and substitution apply only to the delegated rows
 
-**되읽어 검증**(하이브리드 전체 — 위임 그룹 게시 전 접두 착지 확인)은 **신선한 선택 전용 재읽기의 수렴 폴링**이다: `AXWindowSnapshot` memo를 재사용하지 않고(쓰기 전 값) `AXSelectedTextRange`만 다시 읽으며, 쓴 범위와 일치할 때까지 간격 2ms·총 상한 40ms(도그푸딩 조절값). 상한 도달 = 검증 실패 = **무동작 스킵 + execute 잔여 중단**(보고 아님 — 파괴는 시도 전), 로그는 전용 버킷 상시 `.notice`(번들 ID 포함). 접두가 캐럿 이동뿐인 `.openLine`·`.paste`도 예외가 아니다 — 낡은 캐럿 위의 `Return`·`Cmd-V`는 파괴적이다 ([20260809_hybrid-insertion-readback-verify-kept.md](../../decisions/references/20260809_hybrid-insertion-readback-verify-kept.md)). 검증 없이 쓰기만 하는 것은 뒤에 아무것도 게시하지 않는 `.ax` 캐럿 모션뿐. 이 검증은 서로게이트 mid-pair 쓰기를 잡지 못하므로(쓴 값 == 읽은 값) grapheme 경계 불변식이 그 축의 유일한 방어선이다 ([20260808_ax-readback-verify-convergence-poll.md](../../decisions/references/20260808_ax-readback-verify-convergence-poll.md)).
+Prefix failure splits along three axes:
 
-### 오프셋 산출 — `FocusedTextOffsets`
-
-순수 함수 계층이며 `FocusedTextAnalysis` extension 확장이 아니다(`RunClass`가 갈린다 — Analysis는 비ASCII `other`(포기 방향), Offsets는 `keyword`(CJK `w`/`diw` 성립)). UTF-16 배관은 `offsetInWindow` internal 승격으로 공유하되 **스캔 단위는 `Character`(grapheme cluster)** — 산출이 항상 클러스터 경계 위여야 하고 `\r\n`이 한 `Character`라 떠돌이 `\r`가 원천 소거된다. 캐럿 자체가 경계 위가 아니면 아무것도 증명하지 않는다. 입력은 `FocusedText` 창이되 **AX 쓰기 경로 전용 확대 반경**(`FocusedTextReader.axWindowRadius` = 4096 UTF-16, keyboard 경로 256 불변). 창 읽기는 `AXWindowSnapshot`이 담당하며 **pid가 아니라 `AXElementSnapshot`의 요소를 받는다** — 오프셋을 계산한 읽기와 뒤따르는 쓰기가 같은 핸들을 써야 `AXWriter`의 요소 수신 계약이 성립한다. 반환은 3상태(`.invalid` = Vim 무효 → 스킵 / 범위 → AX 쓰기 / `.unproven` → keyboard 위임) ([20260808_ax-offset-layer-window-logical-lines.md](../../decisions/references/20260808_ax-offset-layer-window-logical-lines.md)).
-
-**커서 모델은 캐럿 그대로다** — 목표 오프셋은 지금 keyboard가 겨냥하는 자리다(`e` = 단어 마지막 글자 **뒤**, `$`·`A` = 줄 끝 캐럿, `gg` = 오프셋 0, `G` = `characterCount`). AX가 정확하게 만드는 것은 **단어 경계 정의**(`RunClass` 기반 Vim 시맨틱)와 `^`뿐이며, Vim 자체가 no-op인 자리(줄 시작 `h`·줄 끝 `l`·문서 시작 `b`·문서 끝 `w`/`e`, "목표 == 현재 캐럿")만 `.invalid`다. 블록 커서 모델 전면 채택은 기각 ([20260808_ax-motion-caret-model-vim-word-definition.md](../../decisions/references/20260808_ax-motion-caret-model-vim-word-definition.md)). 살아 있는 선택 위에서는 캐럿이 애매하므로 증명하지 않는다.
-
-산출 함수는 **캐럿 1종 + 구간 5종**이며 반환 타입이 갈린다. `Target`(캐럿)·`Span`(구간)은 동형 3상태이고 "목표 == 현재"를 `.invalid`로 접지만, **`Insertion`(삽입 위치)에는 `.invalid`가 없다** — `o`·`O`·`p`·`P`는 Vim에서 무효인 자리가 없고, 줄 끝의 `o`는 목표 == 캐럿이면서 유효하다(같은 타입이면 접는 헬퍼 재사용 순간 `o`가 조용히 죽는다). `Insertion`의 셋째 케이스 `.appendingLine`이 마지막 줄 linewise `p`의 `Return` 합성 지시를 타입으로 실어 나른다 — 조건은 **뒤 개행이 없는** 마지막 줄. 캐럿이 끝 개행 **뒤**(빈 마지막 줄)면 구분 개행이 이미 있으므로 `.at`이다(`dd` 뒤 `p`가 그 자리 — 합성하면 빈 줄이 하나 더 생긴다).
-
-| 함수 | 담당 | 반환 |
+| Axis | When | Handling |
 |---|---|---|
-| `caretTarget(for:in:)` | `.move` 모션 목표 | `Target` |
-| `editSpan(for:range:in:)` | `.edit` 전 범위 — `.motion`·`.line`·`.linewiseMotion`·`iw`, `cw` 리타깃 포함 | `Span` |
-| `openLineInsertion(above:in:)` | `o`(줄 끝) / `O`(줄 시작) | `Insertion` |
-| `pasteInsertion(before:wise:in:)` | `p`/`P` 삽입점 + 마지막 줄 분기 | `Insertion` |
-| `visualEntrySelection(linewise:in:)` | `v`(캐럿 글자 1개) / `V`(논리 줄 + 종결자) | `Selection` |
-| `visualExtendSelection(for:anchor:in:)` | `extendSelection` — 앵커 + 포커스 끝 | `Selection` |
-| `visualSwitchSelection(toLinewise:anchor:in:)` | `v`↔`V` 전환 — 양방향 | `Selection` |
+| Offset proof failure (`.unproven`) | Before the write | The whole action is delegated to keyboard — a bare `Cmd-V`/`Return` alone is never sent |
+| Element or read failure | Before the write | `.axUnavailable` skip + fold the rest of execute |
+| Non-`.success` after the write, or verification failure | After the write | No fallback — no-op + fold the rest of execute |
 
-`editSpan`이 `(op, range)` 단일 진입점인 것은 `cw` 리타깃이 `EditKeyMapper.retargeted`와 같은 자리에서 한 번만 일어나야 판정과 실행이 갈라지지 않기 때문이고, Visual 3종이 `VisualAnchorState`를 통째로 받는 것은 포커스 끝 도출(`side`)·희망 열·원래 캐럿이 전부 범위 산술의 일부라서다. **Visual만 반환이 `Selection`(범위 + 새 논리 앵커 + 새 희망 열)인 것도 같은 이유** — 매 액션이 세션 상태를 갱신하는 유일한 어휘라 범위만으로는 다음 상태를 세울 수 없다. `side`·`pinnedEnd`는 범위와 앵커에서 도출되며 그 규칙은 `VisualAnchorState.moved(to:anchor:column:)` 한 곳에 있다. `.selection`·`aw`·quote/pair는 `.unproven`(위임 = 현행 keyboard와 바이트 동일)이고, 살아 있는 선택 위의 편집·삽입은 전부 `.unproven`(출발점 미증명)이며 Visual 확장만 그 선택을 입력으로 쓴다.
+> **why:** Rereading the 256 window on a delegation fall-through doubles the round trips (about 7ms in Notion), and the 4096 window is a superset of the 256 one, so the predicates give the same answer.
 
-### 산출 값의 시맨틱 — 표가 침묵하면 Vim 정확값
+## Read-back verification
 
-([20260809_ax-span-vim-exact-where-table-is-silent.md](../../decisions/references/20260809_ax-span-vim-exact-where-table-is-silent.md) — Vim 실측 14건):
+- Before the delegated groups are posted, the prefix landing is checked. This applies to every hybrid (insertions included)
+- The reread is a light read of `AXSelectedTextRange` alone. The `AXWindowSnapshot` memo (the value before the write) is not reused
+- It polls until the value matches the written range: interval `readbackPollInterval` 2ms, cap `readbackVerifyTimeout` 40ms (dogfooding tuning values)
+- Reaching the cap = verification failure = no-op skip + abort the rest of execute. It is not reported; it is left as an always-on `.notice` (with the bundle ID) in a dedicated bucket
+- The only thing not verified is an `.ax` caret motion with no post after it
+- A write into the middle of a surrogate pair is not caught, because the written value == the read value. The only line of defense on that axis is the grapheme boundary invariant
 
-- 줄 마지막 단어의 `dw`는 **개행을 넘지 않는다**(뒤 공백은 줄 끝까지, 카운트 클램프는 마지막 스텝에만).
-- linewise 카운트는 **클램프**하고 **모션 성분이 0줄일 때만 무효**(마지막 줄 `dj`·`2dd`, 첫 줄 `dk`) — count 2 이상에서 keyboard 정확화 표와 갈리는 것은 의도된 것이다.
-- `iw`는 2자 이상의 공백·구두점 런까지 정확하다.
-- **Visual 진입에는 무효가 없다** — 잡을 글자가 없으면 `.invalid`가 아니라 `.unproven` 강등(진입을 스킵하면 엔진 모드와 화면이 어긋난다).
-- charwise 확장은 포커스 **글자**(전진형은 선택 끝 −1자) 위에서 모션을 적용해 `[min, max+1)`로 합치되, inclusive를 더하지 않는 것은 `e` 하나 — **`$`·`l`·`j`가 줄 종결자 위에 서면 그 개행까지 문다** ([20260810_visual-inclusive-end-bites-terminator.md](../../decisions/references/20260810_visual-inclusive-end-bites-terminator.md)).
-- **`j`/`k`는 어느 세션에서도 위임이 아니다** — `V` 세션은 열이 없고, charwise 세션은 **희망 열(Vim curswant)을 `VisualAnchorState.desiredColumn`에 추적**한다: 포커스 = 줄 시작 + `min(희망 열, 줄 길이)`, 수평 모션마다 갱신·`j`/`k`는 물려받음, `$` 뒤는 줄 끝 고정 sentinel(`lineEndColumn`), 열 미상(`gg`/`G` 경유)은 정직한 스킵 ([20260810_ax-visual-desired-column-tracked.md](../../decisions/references/20260810_ax-visual-desired-column-tracked.md)).
-- `v`↔`V` 전환도 양방향 정확이다 — `V` 진입이 원래 캐럿을 정확값으로 읽어 두므로 열이 뺄셈이고, keyboard 경로의 조건부 지원·상한 32·페이싱이 필요 없다 ([20260810_ax-visual-switch-both-directions-exact.md](../../decisions/references/20260810_ax-visual-switch-both-directions-exact.md)).
+> **why:** Notion applies a write only about 10ms after `.success` (measured). What makes "write → post" safe is not a structural guarantee but the latency margin (about 10ms < about 25ms for the post to be consumed) and this verification. Related decision: [20260809_ax-writes-position-delegates-commands.md](../../decisions/references/20260809_ax-writes-position-delegates-commands.md)
 
-**단 마지막 줄 linewise(delete/yank)는 앞 개행을 흡수하지 않는다** — 범위는 `[줄 시작, 문서 끝)`이고 빈 줄 1개가 남는다(keyboard와 같은 답). **우리 레지스터는 OS 클립보드의 생 텍스트**라 한 번의 `Cmd-X`가 자르는 범위가 곧 레지스터의 모양이고, 흡수하면 내용이 `"\n마지막줄"`이 되어 `ddp`·`yy`·외부 붙여넣기·wise 휴리스틱이 함께 틀린다 — 표시상 편차보다 레지스터의 정확성을 택했다 ([20260809_no-leading-newline-absorb-clipboard-is-the-register.md](../../decisions/references/20260809_no-leading-newline-absorb-clipboard-is-the-register.md)).
+## Offset computation — `FocusedTextOffsets`
 
-**linewise는 논리 줄**이다 — 소프트 랩 문단의 `dd`가 논리 줄 전체를 지운다(keyboard 수용 엣지의 AX 경로 해소, `dj` ≠ `d`+`j` 편차 명시 수용). `dgg`/`dG`는 끝점 두 개만 필요해 문서 규모 무관이고, 파라미터화 속성(`AXLineForIndex`/`AXRangeForLine`)은 표시 줄 시맨틱이라 미채택. 줄 종결자는 `\r\n`·`\n`·`\r`·U+2028/2029, 경계 불변식(`location ≥ 0`, `upperBound ≤ characterCount`)은 순수 함수 테스트로 고정 ([20260808_ax-offset-layer-window-logical-lines.md](../../decisions/references/20260808_ax-offset-layer-window-logical-lines.md)).
+- It is a pure-function layer, not an extension of `FocusedTextAnalysis`. The `RunClass` differs — Analysis puts non-ASCII in `other` (the give-up direction), Offsets puts it in `keyword` (so CJK `w`/`diw` work)
+- The UTF-16 plumbing shares `offsetInWindow`, but the scan unit is `Character` (grapheme cluster). Results always sit on cluster boundaries, and `\r\n` is one `Character`, so no stray `\r` appears. If the caret is not on a boundary or sits on a live selection, nothing is proven (only the Visual extensions take that selection as input)
+- The input window radius is the AX-only `FocusedTextReader.axWindowRadius`, 4096 UTF-16. The keyboard path stays at 256
+- The return has three states: `.invalid` (invalid in Vim → skip) / range (→ AX write) / `.unproven` (→ keyboard delegation)
 
-### 실패 처리
+| Function | Covers | Returns |
+|---|---|---|
+| `caretTarget(for:in:)` | `.move` motion target | `Target` |
+| `editSpan(for:range:in:)` | `.edit`, all ranges — `.motion`, `.line`, `.linewiseMotion`, `iw`, including the `cw` retarget | `Span` |
+| `openLineInsertion(above:in:)` | `o` (line end) / `O` (line start) | `Insertion` |
+| `pasteInsertion(before:wise:in:)` | `p`/`P` insertion point + the last-line branch | `Insertion` |
+| `visualEntrySelection(linewise:in:)` | `v` (one character at the caret) / `V` (logical line + terminator) | `Selection` |
+| `visualExtendSelection(for:anchor:in:)` | `extendSelection` — anchor + focus end | `Selection` |
+| `visualSwitchSelection(toLinewise:anchor:in:)` | `v`↔`V` switch — both directions | `Selection` |
 
-`AXError` 분류는 default-deny 화이트리스트다: 실보고는 `.failure`만, `.illegalArgument`는 관측 전용 요약 로그(재심사 종결·관측 유지 — [20260813_illegalargument-cannotcomplete-observation-kept.md](../../decisions/references/20260813_illegalargument-cannotcomplete-observation-kept.md)), `.attributeUnsupported`류 = 미지원 스킵, `.invalidUIElement`/`.cannotComplete` = 경합 스킵, 미지 코드 = 미보고 + error 로그. **쓰기 시도 후 실패의 keyboard 폴백은 없다**(이중 실행·어긋난 상태 위 상대 시퀀스 위험). **중단 규칙은 `.success` 외 전부**다 — default-deny가 흐름 제어에도 적용돼 새 코드가 조용히 "계속 진행"으로 흘러들지 않는다. **쓰기 시도 전 단계 실패**(포커스 요소 미노출·창 읽기 실패)는 보고도 폴백도 아닌 스킵이되 역시 execute 잔여를 접으며, `.unproven`(창이 답 못 함 → 위임)과 **별개 축**이라 `Mapping.axUnavailable`로 표현된다 — 위임으로 접으면 AX 전략이 조용히 무효화되고, 접지 않으면 `100j`가 100×50ms로 게시 큐를 잡는다 ([20260808_ax-pre-write-failure-ends-execute.md](../../decisions/references/20260808_ax-pre-write-failure-ends-execute.md)). 사전 경계 검증(`AXWriteOutcome.provenWriteRange`) 탈락은 우리 계산이 어긋난 신호라 즉시 error 로그이며 보고가 아니라 스킵이다.
+- `Target` and `Span` are isomorphic three-state types and fold "target == current" into `.invalid`. `Insertion` has no `.invalid` — `o` at the line end is valid while target == caret
+- `Insertion.appendingLine` is the instruction to synthesize `Return` for a linewise `p` on the last line. The condition is a last line with no trailing newline; if the caret is after the trailing newline (an empty last line), it is `.at`
+- `editSpan` is the single entry point for `(op, range)` because the `cw` retarget must happen exactly once, at the same place as `EditKeyMapper.retargeted`
+- The three Visual functions take the whole `VisualAnchorState` and return a `Selection` (range + new logical anchor + new desired column). `side` and `pinnedEnd` are derived in one place, `VisualAnchorState.moved(to:anchor:column:)`
+- `.selection`, `aw` and quote/pair are `.unproven`, and so are edits and insertions on a live selection
 
-분류(`AXWriteOutcome.classify` — `AXError` 16코드 → 7클래스 순수 함수)와 **효과 실행**(`AXWriteEffects` — 보고·요약 로그·버킷, execute 1회 수명)은 갈려 있다 — 분류가 로깅까지 하면 표를 테스트로 고정할 수 없다. 보고 seam은 어댑터 주입(`KeyboardAdapter(reportExecutionFailure:now:)` → `axWriteEffects(bundleID:)`)이고 시각은 게시 큐에서 캡처한다 — 상세 배선·로그 레벨은 [reentrancy-and-safety.md](reentrancy-and-safety.md) ([20260808_ax-write-failure-whitelist-no-fallback.md](../../decisions/references/20260808_ax-write-failure-whitelist-no-fallback.md)).
+> **why:** If `Insertion` were the same type as `Span`, `o` would die silently the moment the helper that folds "target == current" was reused. If Visual returned only a range, a switch (the new anchor of a backward-form `v`→`V` is in the middle of the range) could not build the next state.
 
-### 드라이버 배선
+## Semantics of the computed values
 
-**단일 실행 드라이버**: execute 루프(중단 래치·스냅샷·요약 로그)와 게이트 3종·부수효과(`recordEdit` 등)를 keyboard와 공유하고, `Mapping`에 `.ax`(쓰기 계획)와 `.hybrid`(접두 범위 + 위임 그룹) 형제 케이스를 얹는다. `.hybrid`의 연관값은 `(NSRange, [[KeyStroke]], paced: Bool)`로 `.groups`와 같은 모양이며, **원자인 것은 첫 그룹뿐** — 둘째 그룹부터는 `.groups`와 같은 청크·페이싱 루프로 낙하한다(하이브리드 전용 게시 루프를 두지 않아 청크 규칙이 한 곳에 남는다). 그룹이 여럿인 액션은 `.paste` 하나(`1000p` = `Cmd-V` 1,000타 — 통짜면 중단 래치가 파고들 틈이 없다). `paced`는 `.paste`만 `true`이며 실효 지점은 `.appendingLine`의 `[Return, Cmd-V]` 그룹뿐이다. `paced:`가 `.ax`에 없는 것도 계약이다 — AX 쓰기는 드롭 모드가 없어 페이싱 비대상 ([20260809_hybrid-mapping-multi-group-paced.md](../../decisions/references/20260809_hybrid-mapping-multi-group-paced.md)). "AX 어댑터가 keyboard 어댑터를 부른다"(감사 안 되는 둘째 진입점)와 "디스패처가 액션 단위로 어댑터를 가른다"(계약 분열)는 기각.
+The target is exactly the caret position keyboard aims at, and where the refinement table is silent it is the exact Vim value. Where it differs from Vim and why: [20260810_ax-offset-semantics-caret-model-vim-exact.md](../../decisions/references/20260810_ax-offset-semantics-caret-model-vim-exact.md).
 
-`recordEdit`(paste-wise 기억)은 하이브리드에서 **매핑 시점이 아니라 실제 게시 뒤**다 — 접두 쓰기·되읽어 검증이라는 설계된 실패 단계가 사이에 있어, 매핑 시점 기록은 접힌 편집의 wise를 남긴다. 호출 자리는 액션 무관 단일 지점(게시 직후)이며 함수 자체가 `.edit` 가드로 시작한다. `.paste`의 `pasteWise.resolve()`가 매퍼보다 앞에 남는 것도 계약이다 — 기억을 소비하지 않는 순수 조회이고, wise가 접두 삽입점과 위임 그룹 모양을 둘 다 정한다 ([20260809_paste-resolve-is-pure-lookup.md](../../decisions/references/20260809_paste-resolve-is-pure-lookup.md)).
+| Position | Value |
+|---|---|
+| `e` / `$`, `A` / `gg` / `G` | After the last character of the word / caret at line end / 0 / `characterCount` |
+| Word boundaries, `^` | Vim semantics based on `RunClass`; the first non-blank computed directly |
+| `.invalid` | Only where Vim itself is a no-op — `h` at line start, `l` at line end, `b` at document start, `w`/`e` at document end, target == current caret |
+| `dw` on the last word of a line | Does not cross the newline. Trailing blanks run to the line end; the count clamp applies only to the last step |
+| linewise count | Clamped. Invalid only when the motion part is 0 lines (`dj` and `2dd` on the last line, `dk` on the first line) — diverging from the keyboard refinement table at count 2 or more is intended |
+| `iw` | The whole run of two or more blanks or punctuation characters |
+| linewise delete/yank on the last line | `[line start, document end)` — the preceding newline is not absorbed, so one empty line remains (the same answer as keyboard) |
+| linewise unit | Logical line — `dd` in a soft-wrapped paragraph deletes the whole logical line (`dj` ≠ `d`+`j`) |
+| Visual entry | Never invalid — if there is no character to take, it is demoted to `.unproven` |
+| charwise extension | Apply the motion on the focus character (selection end −1 in the forward form), then `[min, max+1)`. `e` is the only one that does not add the inclusive character — when `$`, `l` or `j` stop on a terminator, they take the newline too |
+| Visual `j`/`k` | Not delegated. A `V` session has no column; charwise tracks `VisualAnchorState.desiredColumn` — focus = line start + `min(desired column, line length)` |
+| Desired column update | Updated by every horizontal motion, inherited by `j`/`k`, the `lineEndColumn` sentinel after `$`, honest skip when the column is unknown (after `gg`/`G`) |
+| `v`↔`V` switch | Exact in both directions — `V` entry reads the original caret as an exact value, so the column is a subtraction. Keyboard's cap of 32 and pacing are not needed |
 
-드라이버의 `.ax` 처리 순서: ① `flush()`(**순서 봉인** — 같은 execute의 미게시 위임 이벤트를 먼저 비운다. 게시는 배달만 걸고 돌아오고 AX 쓰기는 동기라, 두고 쓰면 화면 순서가 뒤집힌다) → ② 중단 래치 → ③ 요소·읽기·`provenWriteRange` → ④ 쓰기·`effects.apply` → ⑤ `.success`가 아니면 반환. `.hybrid`는 둘이 더 낀다 — ③과 ④ 사이 **위임 그룹의 CGEvent 생성**(만들 수 없으면 접두 쓰기 자체를 하지 않는다), ④와 게시 사이 **되읽어 검증**. 그 게시는 래치 질의도 페이싱도 없이 `executor.post` 직행이다(원자 그룹 ④ — `flush()`가 `isCurrent()`를 부르므로 그 경로를 지나면 안 된다). ①과 ④는 두 케이스가 같은 함수를 공유한다 — 감사 경로가 한쪽에서만 바뀌면 안 된다. 중단 래치 질의는 액션 사이 + 파괴적 게시 직전. `AXWriteEffects`는 execute 진입 시 1개 만들고 `defer { logSummary() }`로 중단 경로까지 덮는다. 역방향("게시 → AX 쓰기") 소비 순서는 미확정·도달 불가여야 하며, 전제가 깨지면 보이도록 DEBUG 감사 로그가 남는다.
+- Line terminators are `\r\n`, `\n`, `\r` and U+2028/2029. The boundary invariants (`location ≥ 0`, `upperBound ≤ characterCount`) are pinned by pure-function tests
+- `dgg`/`dG` need only two end points, so they do not depend on document size. Parameterized attributes (`AXLineForIndex`/`AXRangeForLine`) have display-line semantics and are not used
 
-### Visual 세션 경로 고정
+## Failure handling
 
-진입(`beginSelection`) 증명 성공이면 세션 전체 AX, 실패면 세션 전체 keyboard(기존 재앵커 기계). 세션 중간 실패는 그 액션만 정직한 스킵 — **무상태 폴백 금지**(AX가 쓴 범위는 앱의 포커스 끝이 미정의라 무상태 `Shift-→`가 파괴 방향 불확정). 그래서 `.unproven`도 Normal 경로와 달리 위임이 아니라 스킵이고, 요소·읽기 실패만 `.axUnavailable`(execute 잔여 접기)이다 ([20260808_ax-visual-session-path-pinning.md](../../decisions/references/20260808_ax-visual-session-path-pinning.md)).
+Classification (`AXWriteOutcome.classify` — a pure function from 16 `AXError` codes to 7 classes) and effect execution (`AXWriteEffects` — reports, summary logs, buckets; lives for one execute) are separate.
 
-**경로 pin(`VisualAnchorTracker.sessionPath`)은 진입 확정 시점에만 쓰이고 상태 폐기로는 지워지지 않는다** — 자가 검증 실패의 원인 중 하나가 "앱이 우리가 쓴 범위를 정규화·클램프"라, 그때 화면에 남은 선택이 AX가 쓴 범위이기 때문이다. 검증이 깨진 AX 세션은 재진입 전까지 확장·전환이 전부 스킵이며, `clearSelection`(게시 `←`)은 그대로 동작하고 `.edit(_, .selection)`(위임)은 **위임 직전 선택 재검증 1회**를 거친다 ([20260810_ax-visual-session-path-outlives-state-discard.md](../../decisions/references/20260810_ax-visual-session-path-outlives-state-discard.md)).
+| Class | `AXError` | Effect |
+|---|---|---|
+| `.failure` | `.failure` | Failure report (`reportExecutionFailure`) |
+| `.illegalArgument` | `.illegalArgument` | Observation only — always-on summary log, with the bundle ID |
+| `.unsupportedSkip` | `.attributeUnsupported` `.notImplemented` `.parameterizedAttributeUnsupported` `.noValue` | Unsupported skip |
+| `.contentionSkip` | `.invalidUIElement` `.cannotComplete` | Contention skip |
+| `.apiDisabled` | `.apiDisabled` | Not reported — owned by the permission monitor, error log |
+| `.unexpected` | The 6 unreachable codes, `@unknown default` | Skip without a report + error log |
 
-**`.edit(op, .selection)` 위임 직전 재검증 가드**: 구현은 `mapping`의 `.edit` 분기 최상단(부수효과 `recordEditWise`보다 앞) — 가드 기준은 실효 전략이 아니라 `visualAnchor.sessionPath == .accessibility`라 **런타임 강등 뒤에도 발동**하고(pin된 화면 선택은 여전히 AX가 쓴 범위), 읽기는 그 액션의 확대 창 lazy 읽기(AX 경로에서는 memo 공유라 추가 왕복 0건), 술어는 기존 `validated(against:processID:)` 재사용이다. 읽기 실패 = 정직한 스킵(상태 유지 — 폐기 트리거 아님, DEBUG 로그), 불일치 = 상태 폐기(+pin 생존) + 정직한 스킵(상시 `.notice` + 번들 ID — [20260814_visual-guard-mismatch-log-info.md](../../decisions/references/20260814_visual-guard-mismatch-log-info.md)). 상태가 폐기된 세션은 재검증이 설 수 없어 역시 스킵이다. keyboard 세션은 가드 밖·현행 그대로다 ([20260813_visual-selection-edit-pre-delegation-guard.md](../../decisions/references/20260813_visual-selection-edit-pre-delegation-guard.md)).
+- A failure after a write attempt has no keyboard fallback, and the abort rule is everything except `.success`. A failure before the write (focused element not exposed, window read failure) is skipped as `Mapping.axUnavailable` and folds the rest of execute — a separate axis from `.unproven`
+- Failing the pre-write boundary check (`AXWriteOutcome.provenWriteRange`) signals that our computation is off, so it is an immediate error log + skip. It is not a report
+- The report seam is adapter injection (`KeyboardAdapter(reportExecutionFailure:now:)` → `axWriteEffects(bundleID:)`), and the failure time is captured on the post queue. Log levels and wiring: [reentrancy-and-safety.md](reentrancy-and-safety.md)
 
-`VisualAnchorTracker`는 두 경로가 공유하고 AX는 `side`·`pinnedEnd`까지 정확값으로 채운다(전략 인수인계 공짜 — 단 포커스 줄 거리는 AX가 추적하지 않아 미상으로 좁힌다). 자가 검증은 AX에서도 유지(단측 + 비어 있지 않음 — 포커스 끝 불일치는 DEBUG 로그만), 확정 부수효과(상태 적용·경로 고정·세션 wise note)는 `confirmVisual` 한 함수가 담당하며 위임은 매핑 확정 시·AX는 쓰기 `.success` 확인 시다 — 단 `.success`가 적용 완료를 뜻하지 않는 앱이 있어 실질 방어선은 다음 액션 읽기의 자가 검증이다. **프로파일 `motions:` 항목이 있는 모션의 `extendSelection`은 AX 세션에서 정직한 스킵** — 재정의 시퀀스도 무상태 시퀀스라 무상태 폴백 금지가 그대로 적용된다 ([20260808_ax-visual-overridden-motion-honest-skip.md](../../decisions/references/20260808_ax-visual-overridden-motion-honest-skip.md)).
+> **why:** If classification also logged, the table could not be pinned by tests. `.cannotComplete` cannot be told apart from "success + lost reply", so a rerun could delete twice, and an automatic trip persists. Related decision: [20260813_ax-write-failure-whitelist-no-fallback-axes.md](../../decisions/references/20260813_ax-write-failure-whitelist-no-fallback-axes.md)
 
-## 불변식·계약
+## Driver wiring
 
-- AX 쓰기는 `AXWriter` 단독 통로, 요소는 `AXRead.focusedElement` 경유 — 50ms 단일 상수가 쓰기에도 상속된다.
-- "동기 AX 쓰기 → 게시" 순서 고정, 역방향 금지. 하이브리드 접두+첫 게시 그룹은 원자.
-- 쓰기 시도 후 실패에 keyboard 폴백 없음. 중단 규칙은 `.success` 외 전부.
-- Visual 세션은 진입 시점 경로 고정 — 세션 중간 무상태 폴백 금지, pin은 상태 폐기보다 오래 산다.
-- "읽기는 분기의 근거"(keyboard 불변식)는 AX 경로에 적용되지 않는다 — 읽기·쓰기가 같은 큐에서 동기라 낡은 읽기 창이 없고, 오프셋이 실행 수단 그 자체다.
+- The single execution driver shares the execute loop (abort latch, snapshots, summary log), the three gates and the side effects with keyboard, and `Mapping` gains `.ax` (write plan) and `.hybrid` (prefix range + delegated groups) as sibling cases
+- The associated value of `.hybrid` is `(NSRange, [[KeyStroke]], paced: Bool)`, the same shape as `.groups`. Only the first group is atomic; from the second on, they fall through to the same chunking and pacing loop as `.groups`
+- The only action with several groups is `.paste` (`1000p` = 1,000 `Cmd-V` strokes). `paced` is `true` only for `.paste`, and it takes effect only in the `[Return, Cmd-V]` group
+- That `.ax` has no `paced:` is part of the contract too — AX writes have no drop mode
+- In a hybrid, `recordEditWise` is called not at mapping time but after the actual post, at a single point regardless of action. The function itself starts with an `.edit` guard
+- For `.paste`, `pasteWise.resolve()` runs before the mapper — it is a pure lookup, and the wise decides both the prefix insertion point and the shape of the delegated groups
 
-## 근거 요약
+- `.ax` processing order: ① `sealOrder` → `flush()` (first empties the unposted delegated events of the same execute) → ② abort latch query → ③ element, read, `provenWriteRange` → ④ write, `effects.apply` → ⑤ return if not `.success`
+- `.hybrid` adds two steps: between ③ and ④, creating the delegated groups' CGEvents (if they cannot be created, the prefix write is not made); after ④, read-back verification
+- The first group is posted straight through `executor.post` without a latch query (`postSpaced` for a paced group of two or more strokes). `flush()` calls `isCurrent()`, so it must not be used on this path
+- In both cases ① and ④ share the same functions — the audit path must never change on one side only
+- The latch is queried between actions + right before a destructive post. One `AXWriteEffects` is made on entering execute, and `defer { logSummary() }` covers the abort path too
+- The reverse consumption order ("post → AX write") must be unreachable. If the premise breaks, a DEBUG audit log `consumption order not guaranteed` is left
 
-AX 경로의 가치는 keyboard가 증명 못 하는 정확성(단어 경계·경계 포화·Visual 앵커)이고, 위험은 "앱이 AX를 거짓말하거나 비동기로 적용"하는 것이다 — 그래서 모든 쓰기에 되읽어 검증이 붙고, 실패의 기본 방향은 항상 "폴백 없는 정직한 스킵"이다.
+> **why:** A post returns once delivery is scheduled, while an AX write is synchronous, so writing with unposted events pending reverses the on-screen order relative to the action order. There is no hybrid-only post loop so that the chunking and pacing rules stay in one place.
 
-- 관련 결정: [20260808_ax-delegation-table-single-driver.md](../../decisions/references/20260808_ax-delegation-table-single-driver.md) 외 본문 인라인 링크.
-- Notion은 AX Visual에 부적합하다 ([20260810_notion-unfit-for-ax-visual-session-5-withdrawn.md](../../decisions/references/20260810_notion-unfit-for-ax-visual-session-5-withdrawn.md)) — 현재는 auto 거부 목록의 초기 항목으로 AX에서 제외된다 ([auto-strategy-probe.md](auto-strategy-probe.md)).
+## Visual session path pinning
 
-## 관련
+- If entry (`beginSelection`) is proven, the whole session is AX; otherwise the whole session is keyboard (the re-anchor machinery)
+- A failure mid-session is an honest skip for that action only. `.unproven` is also a skip, not a delegation; only element or read failure is `.axUnavailable` (folding the rest)
+- The pin (`VisualAnchorTracker.sessionPath`) is written only when entry is confirmed and is not cleared when the state is discarded. In an AX session whose verification broke, every extension and switch is skipped until re-entry
+- `clearSelection` (posted `←`) works as it is, and `.edit(_, .selection)` (delegated) goes through one selection re-verification right before delegation
+- `extendSelection` for a motion that has a profile `motions:` entry is an honest skip in an AX session
+- Both paths share `VisualAnchorTracker`. AX fills even `side` and `pinnedEnd` with exact values, and does not track the focus line distance, leaving it unknown
+- Self-verification is one-sided in AX too (anchor-side end + pid + non-empty), and a focus-end mismatch only leaves a DEBUG log
+- The confirmation side effects (applying the state, pinning the path, the session wise note) are one function, `confirmVisual`. For delegation it runs when the mapping is settled, for AX when the write's `.success` is confirmed; the real line of defense is the self-verification in the next action's read
+- The re-verification guard before delegation sits at the very top of the `.edit` branch of `mapping` (before `recordEditWise`). Its criterion is `visualAnchor.sessionPath == .accessibility`, not the effective strategy, so it fires even after a runtime demotion
+- The guard reads through the action's lazy widened-window read (on the AX path the memo is shared, so 0 extra round trips), and its predicate reuses `validated(against:processID:)`
+- Read failure = honest skip (state kept, DEBUG log). Mismatch = state discarded (the pin survives) + honest skip (always-on `.notice` + bundle ID)
+- A session whose state was discarded cannot be re-verified, so it is skipped too. Keyboard sessions are outside the guard
 
-- 디스패치에서의 위치·`usesAXWrite` 판정: [strategy-dispatch.md](strategy-dispatch.md)
-- auto 판정이 이 어댑터로 라우팅: [auto-strategy-probe.md](auto-strategy-probe.md)
-- `unproven` 위임의 착지·keyboard 정확화: [keyboard-adapter.md](keyboard-adapter.md)
-- 창 읽기 프리미티브: [focus-and-dispatch-reads.md](focus-and-dispatch-reads.md)
-- 실행 통로·실패 보고 배선: [reentrancy-and-safety.md](reentrancy-and-safety.md)
+> **why:** Polling for convergence on every Visual AX range write (up to 40ms per extension) was rejected, because one guard right before a destructive action is enough. Revisit if guard-mismatch `.notice`s become frequent. Making auto the default brings in apps without a user opt-in, so the risk budget of the explicit-accessibility days ("the user asked for it") no longer holds.
+
+> **why:** After AX writes a range, the app treats the range start as the anchor, and Visual `.ax` has no read-back verification even when the app clamps the range. A stateless sequence on top of that has no defined destructive direction. Notion reports a selection across blocks as `[0,0)`, so AX Visual cannot leave a block, and Notion is on the auto deny list ([auto-strategy-probe.md](auto-strategy-probe.md)). Related decision: [20260810_ax-visual-session-path-pinned-no-stateless-fallback.md](../../decisions/references/20260810_ax-visual-session-path-pinned-no-stateless-fallback.md)
+
+## Invariants and constraints
+
+- AX writes go through `AXWriter` alone, and the element comes via `AXRead.focusedElement` — the single 50ms constant is inherited by writes too
+- The order "synchronous AX write → post" is fixed; the reverse is forbidden. A hybrid prefix + the first posted group is atomic
+- No keyboard fallback for a failure after a write attempt. The abort rule is everything except `.success`
+- A Visual session pins its path at entry — no stateless fallback mid-session, and the pin outlives a discarded state
+- "Reads are the basis for branching" (a keyboard invariant) does not apply to the AX path — reads and writes are synchronous on the same queue, so there is no stale-read window, and the offset is the means of execution itself
+- Computed offsets always sit on grapheme boundaries. That is the only line of defense against a write into the middle of a surrogate pair

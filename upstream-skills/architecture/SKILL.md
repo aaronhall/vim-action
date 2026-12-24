@@ -1,48 +1,117 @@
 ---
 name: architecture
-description: VimAction 프로젝트의 현재 아키텍처·구조(최종 상태) 컨텍스트 로드 및 유지용 스킬. Use this skill BEFORE any VimAction code work — like implementing or modifying the event tap, mode engine, strategy dispatcher, AX/keyboard adapters, action executor, profile loader, settings UI, or tests — and whenever the current structure is questioned ("구조가 어떻게 되지?", "이 컴포넌트 책임이 뭐지?", "왜 이렇게 되어있지?"). Also use when creating new SPM targets, adding dependencies, or choosing between implementation approaches, even if the user doesn't mention "architecture" explicitly. (결정의 기록·변경·번복은 decisions 스킬이 진입점 — 거기서 이 스킬의 최종 상태 갱신까지 이어집니다.)
+description: >
+  The current structure of VimAction (a macOS app for system-wide Vim key bindings) — component boundaries,
+  the path from key input to execution, invariants — kept current.
+  Use whenever: (1) the structure or a flow has to be understood — "how does X work?", "where is this handled?",
+  "구조가 어떻게 되지?", "이건 어디서 처리해?" — read references before digging through the code;
+  (2) code work that affects the structure starts or finishes — the event tap, the mode engine, the strategy dispatcher,
+  the AX/Keyboard adapters, ActionExecutor, config and profiles, the app shell, the overlay: adding, moving or deleting
+  types or targets, changing a contract between components, adding a dependency — read the related documents first
+  and update them in the same turn, even when the user never says "architecture";
+  (3) an explicit request — "/architecture", "check the structure docs", "구조 문서 갱신".
+  Reasons for decisions: the decisions skill. Work in progress: the plans skill.
+metadata:
+  context-kit-baseline: "2"
+  context-kit-language: "en"
 ---
 
-# VimAction 아키텍처 (현재 구조)
+# Architecture — the single source for the current structure
 
-이 스킬은 VimAction 구조의 **현재 최종 상태**의 단일 소스(SSOT)입니다. 상세 내용은 전부 `references/` 파일에 있고, 이 파일은 규칙과 인덱스만 관리합니다.
+Purpose: the structure documents always reflect the current state of the code.
+A stale document makes people work from a wrong premise. So record little, and keep what is recorded current.
 
-역할 분담: 이 스킬은 "**지금** 구조가 어떤가"를 담당합니다. "언제, 왜 그렇게 결정했는가"(히스토리)는 `decisions` 스킬이 담당하며, **결정의 기록·변경은 `decisions` 스킬이 진입점**입니다.
+Division of roles:
+- This skill: "what is the structure now" — the current state only
+- decisions skill: "why it was decided that way" — weighty decisions live there and are linked from here
+- plans skill: "what is being worked on now"
+- CLAUDE.md: commands, conventions, rules that always hold. Do not copy them here
 
-## 워크플로우 1 — 컨텍스트 로드 (코드 작업 전)
+## What to record
 
-작업 대상과 관련된 항목을 아래 인덱스에서 찾아 **해당 reference 파일만** 읽습니다. 전부 읽지 마세요 — 인덱스의 short-description으로 관련 여부를 판단합니다. 읽은 구조(불변식, 계약)를 따르고, 따를 수 없다면 그것은 곧 구조 변경 결정이므로 `decisions` 스킬로 결정을 기록한 뒤 여기 최종 상태를 갱신합니다.
+Test: "Can it be learned by reading one or two files for five minutes?" If so, the code is the document.
 
-## 워크플로우 2 — 최종 상태 갱신 (결정 반영 시)
+Record:
+- Flows that cross several files or targets — `CGEventTap` → `KeyTranslator` → `VimEngine` → dispatcher → adapter → `ActionExecutor`
+- Component boundaries and external contact points — the contract between the engine and the app, the Accessibility API, synthetic events, the YAML config, `UserDefaults`
+- Invariants that break silently when violated — for example: every synthetic event goes through the single `ActionExecutor` and carries the reentrancy marker
+- Why notes — one to three lines beside the structure they explain, when the structure is at risk of being reverted or the reason is a constraint the code does not show
 
-구조에 영향을 주는 결정이 내려지면 (먼저 `decisions` 스킬에 결정 문서가 기록된 뒤):
+Left to the code: function signatures, logic inside a single file, the directory tree, the full key → action mapping (the engine fixture tests are the source), the field list of the config schema (`CONFIGURATION.md` and the parser are the source), the list of tuning values (the code constants are the source).
 
-1. 해당 주제의 reference 파일을 **결정이 반영된 최종 상태로** 갱신합니다. 이 파일들은 살아있는 문서입니다 — 변경 이력이나 이전 값을 파일 안에 남기지 않습니다 (히스토리는 decisions의 결정 문서가 담당). 낡은 값이 남으면 다음 작업자가 어느 쪽이 현재인지 알 수 없습니다.
-2. 새 주제면 `references/_template.md`를 복사해 `references/<kebab-case-slug>.md` 생성.
-3. `근거 요약` 섹션의 관련 결정 링크에 해당 decisions 문서를 연결합니다.
-4. **인덱스 테이블에 반드시 반영** — reference 파일만 만들고 인덱스를 빼먹으면 다음 작업자가 찾지 못합니다.
+`references/system-overview.md` is the entry point. It shows the whole at component level; details go in the individual references.
 
-## 기록 규칙
+## Writing rules
 
-- 디테일은 references/에, 이 파일에는 인덱스만. SKILL.md는 가볍게 유지합니다.
-- reference는 항상 **현재 상태만** 기술합니다. "예전에는 ~였다", Status 필드, 파일 내 변경 이력, "과도기"·마일스톤 경위 같은 히스토리 프레이밍을 두지 않습니다.
-- 근거는 **요약 + decisions 결정 문서 링크**로 남깁니다. 상세한 배경·대안·실측 서사는 결정 문서에 있습니다 — reference 본문은 "현재 계약(불변식·표·현재 조절값) + 근거 1줄 + 링크"까지만 담고, 결정 문서 내용을 본문에 반복하지 않습니다. 단 결정 문서에 없는 내용(결정 문언 밖 확정, 교차 서술)은 남깁니다 — 압축·삭제 전 링크된 결정 문서와 대조가 필수입니다.
-- **reference 하나는 "작업 하나가 통째로 읽는 단위"입니다.** 한 파일이 독립적으로 소비되는 주제 여럿을 담게 되면 인덱스 단위로 분할합니다.
-- 구조·플로우가 다이어그램으로 표현되기 좋다면 **mermaid**로 기록합니다.
-- 사소하거나 코드만 봐도 자명한 것은 기록하지 않습니다.
+- A flow or relationship of three or more nodes is a mermaid diagram. A list along one attribute is a table. Prose is for why notes and for explaining invariants
+- What a diagram or table already says is not repeated in prose
+- One bullet is one line
+- Up to 200 lines per document. Past that, first check whether something from "left to the code" has mixed in; then trim or split by topic
+- One reference is what one task reads as a whole. When several topics that are read separately gather in one file, split it
+- Write the current state only. Earlier values, change history and how a milestone went are kept by git
+- Mark a design that is not implemented yet with `(planned)`
+- When a structure goes away, delete the why notes that were attached to it
+- Where a decision document exists, write a why note of one to three lines and the link. Do not repeat the body of the decision document
 
-## Reference Index
+## Reading — when the structure has to be understood
 
-| Title | Short Description | Reference |
-|---|---|---|
-| 시스템 개요 | 전체 파이프라인(CGEventTap→모드 엔진→디스패처→어댑터)과 컴포넌트별 책임, 탭 배선·키 번역 | [system-overview.md](references/system-overview.md) |
-| 모드 엔진 | macOS 의존성 없는 순수 Swift SPM 타깃, `Key`→`VimAction` 계약과 불변식 | [mode-engine.md](references/mode-engine.md) |
-| 전략 디스패치 | 앱 수준 게이트, AX vs Keyboard 선택 플로우, `usesAXWrite` 단일 판정 지점 | [strategy-dispatch.md](references/strategy-dispatch.md) |
-| auto 전략 프로브 | auto 판정 계층(default-deny)·pid 수명 캐시·런타임 강등·관측, 번들 기본 전략 | [auto-strategy-probe.md](references/auto-strategy-probe.md) |
-| Accessibility 어댑터 | AX 쓰기 통로·위임 표·하이브리드·되읽어 검증·오프셋 산출·Visual 세션 경로 고정 | [ax-adapter.md](references/ax-adapter.md) |
-| Keyboard 어댑터 | 요소 계열 걸러내기, force-text 치환, 네 순수 매퍼, 정확화 표, 비-QWERTY 처리 | [keyboard-adapter.md](references/keyboard-adapter.md) |
-| 포커스 리졸버·디스패치 읽기 | 계열 캐시·갱신 트리거, 게시 큐 위 창 읽기(`FocusedText`)와 파생 질의·소비 지점 | [focus-and-dispatch-reads.md](references/focus-and-dispatch-reads.md) |
-| 재진입과 안전장치 | 합성 이벤트 마커 불변식(무한 루프 방지), 단일 ActionExecutor, 킬스위치·중단 래치·원자 그룹 | [reentrancy-and-safety.md](references/reentrancy-and-safety.md) |
-| 프로파일과 설정 | YAML(Yams) 설정 시딩·스키마, 앱별 프로파일, 수동 리로드, UserDefaults 경계 | [profiles-and-config.md](references/profiles-and-config.md) |
-| 앱 셸 | 메뉴바·설정 창 4탭·Dock 아이콘 수명·로그인 자동 시작·Sparkle·온보딩 push | [app-shell.md](references/app-shell.md) |
-| 온스크린 모드 인디케이터 | 두 겹 오버레이 — 전환 시 캐럿 아래 flash + 비-Insert 상시 표시(배지/창 테두리/화면 테두리, 끌 수 있음), 콜백 훅·전용 읽기 큐·앵커 사다리(캐럿→요소→창)·순수 레이아웃·비활성화 패널·메뉴바 표시 사다리 재사용·자기 pid 경로·모드별 색(UserDefaults hex, 재읽기 없는 재도색)·Settings Indicator 탭 | [mode-indicator-overlay.md](references/mode-indicator-overlay.md) |
+1. Pick only the related documents from the Reference table below. Do not read them all
+2. Judge freshness by whether `paths` has commits after the commit that last changed the document. The base commit is not written in the document; it comes from git:
+   ```bash
+   git log --oneline $(git log -1 --format=%h -- <document path>)..HEAD -- <paths...>
+   ```
+   - No output: current. Use it as it is
+   - Output: if those commits disagree with the document, update it first, then use it. If they do not, raise only `last-verified` in the frontmatter to today (the base commit moves forward only when the document changes)
+   - The document is not committed yet: it cannot be judged, because the command prints nothing either way. Treat it as unverified and compare it with the code
+3. For a question the documents do not answer, read the code to answer it, and if it meets "What to record", leave it as a new reference
+4. Follow the invariants and contracts you read. If one cannot be followed, that is a change to the structure: tell the user, and first check whether a decision in the decisions skill's table applies
+
+## Updating — when the structure has changed
+
+In the same turn that work affecting the structure finishes:
+
+1. Update the affected references. For a new area, copy `references/_template.md` to `references/<kebab-case-slug>.md` and add a row to the table below
+2. Raise `last-verified` to today's date (`date +%Y-%m-%d`)
+3. If the component level is affected, update `system-overview.md` too
+4. If a weighty decision is involved, follow the decisions skill's procedure (propose, then approval) and link it from the why note. Update the structure document even when no decision is recorded
+
+The document update goes in the same pull request as the code change; when the work is committed directly, in the same commit. When the implementation is handed to a worker on its own branch or worktree, the update is still committed on that branch before it is merged, whether the worker or the coordinating session writes it. The document's commit is then the base commit or comes after the code's commits, and the freshness check does not fire. A commit that only fixes the document, such as a typo, also moves the base commit, so check then that nothing in `paths` disagrees with it.
+
+## Explicit invocation — `/architecture`
+
+When the user invokes this skill by name:
+
+- With nothing else: run the `git log` check above on every reference and report the state as a table. Update after the user confirms
+- With `update` or an area: verify that document and update it directly
+
+## Reference document format
+
+Start from a copy of `references/_template.md`. `paths` lists only the code paths the document actually describes. Listed broadly, every unrelated commit triggers a check and the judgement means nothing. `system-overview.md` is the exception: its `paths` are the top-level source directories of the components it names, and the check there is only whether a component or the main flow changed.
+
+## Project adjustments
+
+When a rule in this file is changed, write here what changed and why. What is written here overrides the rules above.
+
+- The skill keeps the name `architecture` (singular). The instruction file, the other skills and source comments cite this path, and renaming gains nothing (pre-10)
+- The entry document stays `references/system-overview.md`, for the same reason (pre-10)
+- The description carries its trigger phrases in both English and Korean. The documents are in English, but the user talks to the agent in Korean
+
+## Reference table
+
+A row changes only when a document is added, deleted or renamed. The content is one line on the topic the document covers. Implementation status and code paths do not go here (paths are in each document's `paths` frontmatter).
+
+| Document | Topic |
+|---|---|
+| [system-overview.md](references/system-overview.md) | The whole pipeline from key input to execution, and what each component is responsible for |
+| [event-tap-and-translation.md](references/event-tap-and-translation.md) | The main event tap's wiring and check order, and the `CGEvent` → `Key` translation |
+| [mode-engine.md](references/mode-engine.md) | The pure-Swift mode engine's `Key` → `VimAction` contract and invariants |
+| [strategy-dispatch.md](references/strategy-dispatch.md) | App-level gates and the AX / Keyboard strategy selection flow |
+| [auto-strategy-probe.md](references/auto-strategy-probe.md) | The auto strategy's verdict layers, cache lifetime, runtime demotion and observation |
+| [ax-adapter.md](references/ax-adapter.md) | The Accessibility adapter's write channel, delegation table, read-back verification and Visual session path |
+| [keyboard-adapter.md](references/keyboard-adapter.md) | The Keyboard adapter's element-family filtering, force-text, gates, edit/command/motion mappers and refinement table |
+| [keyboard-adapter-visual.md](references/keyboard-adapter-visual.md) | The Keyboard Visual session's anchor state, self-verification, re-anchor refinement and stateless fallback |
+| [focus-and-dispatch-reads.md](references/focus-and-dispatch-reads.md) | The focus resolver's family cache, and the AX reads and derived queries on the dispatch path |
+| [reentrancy-and-safety.md](references/reentrancy-and-safety.md) | The synthetic event marker invariant, the single `ActionExecutor`, the kill switch, abort latch and atomic groups |
+| [profiles-and-config.md](references/profiles-and-config.md) | YAML config seeding, schema, per-app profiles and reload, and the `UserDefaults` boundary |
+| [app-shell.md](references/app-shell.md) | Menu bar, settings window, Dock icon lifetime, launch at login, updates and onboarding |
+| [mode-indicator-overlay.md](references/mode-indicator-overlay.md) | The on-screen mode indicator's two-layer overlay, anchor ladder, display check and colors |

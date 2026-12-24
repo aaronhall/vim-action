@@ -1,26 +1,34 @@
-# <제목>
+---
+last-verified: <YYYY-MM-DD>
+paths:
+  # Only the code paths this document actually describes. Listed broadly, every unrelated commit triggers a check.
+  - VimAction/...
+---
 
-- **Last updated**: YYYY-MM-DD
+# <Title — the name of the structure or flow covered>
 
-## 현재 구조
+<!--
+Delete this comment. Summary of the rules (details in SKILL.md):
+- Only flows that cross several files or targets, component boundaries and invariants. What one file shows is left to the code.
+- Flows and relationships (three or more nodes) are mermaid, lists along one attribute are tables, prose is for why notes and invariants.
+- Current state only. A design not implemented yet is marked (planned). Up to 200 lines.
+-->
 
-지금의 구조·플로우·계약. 항상 최종 상태만 기술합니다 — 이전 값이나 변경 이력은 남기지 않습니다 (히스토리는 decisions 스킬의 결정 문서가 담당). 다이어그램으로 표현하기 좋다면 mermaid로:
+## Flow
 
 ```mermaid
-graph LR
-    A --> B
+flowchart LR
+    A[Input] --> B[Processing] --> C[Output]
 ```
 
-## 불변식·계약
+## Components <!-- Only when there is something to list along one attribute. Otherwise delete the section -->
 
-지켜야 할 불변식과 인터페이스 계약. 어길 경우 무엇이 깨지는지 함께.
+| Item | Responsibility |
+|---|---|
+| <item> | <one line> |
 
-## 근거 요약
+## Invariants and constraints
 
-왜 이런 구조인지 한두 문장 요약. 상세한 배경·기각된 대안은 결정 문서로:
+- <a rule that breaks silently when violated>
 
-- 관련 결정: [yyyymmdd_결정문서.md](../../decisions/references/yyyymmdd_결정문서.md)
-
-## 관련
-
-- 관련 코드 경로, 다른 reference([파일명](다른-파일.md)), 외부 문서 링크.
+> **why:** <one to three lines. Related decision: [yyyymmdd_slug.md](../../decisions/references/yyyymmdd_slug.md)>
