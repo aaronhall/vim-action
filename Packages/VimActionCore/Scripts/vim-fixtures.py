@@ -38,6 +38,8 @@ DEVIATIONS = {
     "characters": "A character is what the user sees as one (a grapheme cluster), so an emoji "
     "made of several code points is never split. Vim steps through some of them.",
     "line-breaks": "CR LF, CR, U+2028 and U+2029 end a line too, as apps treat them.",
+    "cancelled-operator": "An operator Vim cancels, such as d9b with too few words before the "
+    "cursor, leaves the cursor where it was. Vim moves it as far as the motion got.",
     "continued-strings": "A trailing backslash doesn't carry a quoted string on to the next line "
     "when looking for brackets.",
 }
@@ -207,12 +209,12 @@ def run(cases, directory):
         if text != c["input"]:
             result["text"] = text
         result["to"] = at
-        # A failure that still moved or changed something is not a refusal.
-        start = vim_position(c["input"], c["at"])
-        moved = vim_position(c["input"], at) != start if text == c["input"] else True
-        if not vim["ran"] and not moved:
-            result["refused"] = True
-            del result["to"]
+        # A motion that fails after moving still counts. An operator that fails changed nothing.
+        if not vim["ran"] and text == c["input"]:
+            operator = re.match(r"^\d*[dcy]", request["keys"])
+            if operator or vim_position(text, at) == vim_position(text, c["at"]):
+                result["refused"] = True
+                del result["to"]
         # Pasting only reads the register.
         if "clipboard" not in c and vim["register"] != UNTOUCHED:
             result["register"] = vim["register"]
@@ -286,7 +288,34 @@ def motion_cases():
     return cases
 
 
-GROUPS = {"motions": motion_cases}
+OPERATORS = ["d", "c", "y"]
+OPERATOR_MOTIONS = ["w", "b", "e", "h", "l", "0", "^", "$", "j", "k", "gg", "G"]
+# x, s, the line-end shorthands and the doubled keys.
+EDITS = [op + motion for op in OPERATORS for motion in OPERATOR_MOTIONS]
+EDITS += ["x", "s", "S", "D", "C", "Y", "dd", "cc", "yy"]
+COUNTED_EDITS = [
+    "d2w", "2dw", "2d2w", "c2w", "y2w", "d2e", "c3e", "d2b", "3x", "2s", "2S", "d3l", "d3h", "d2$",
+    "2dd", "3yy", "2cc", "dj", "d2j", "y2k", "c2j",
+    "99x", "99s", "99S", "99dd", "99cc", "99yy", "d99w", "c99w", "y99w", "d99e", "d99b", "d99l",
+    "d99h", "d99j", "y99k", "c99$", "99G", "d99G", "y99gg",
+]
+# Where a delete over several lines does or doesn't become a delete of whole lines.
+LINE_SPANS = ["foo\n\n  bar\nbaz", "  foo\nbar  \n  \nq", "a b  \n\n\n c d", "x\ny", "  \n  "]
+SPANNING = ["dw", "d2w", "d3w", "de", "d2e", "db", "d2b", "cw", "c2w", "ce", "cb", "yw", "y2w", "ye",
+            "yb", "d$", "d2$", "dd", "cc", "yy"]
+
+
+def operator_cases():
+    cases = everywhere([PLAIN] + SHORT, EDITS)
+    # Counts on an operator put G and gg out of the vocabulary: drop those the engine won't take.
+    cases += everywhere([PLAIN], [k for k in COUNTED_EDITS if not re.search(r"G|gg", k)])
+    cases += everywhere(["", "abc"], [k for k in COUNTED_EDITS if not re.search(r"G|gg", k)])
+    cases += everywhere(LINE_SPANS, SPANNING)
+    cases += everywhere([UNICODE], ["dw", "cw", "yw", "de", "db", "x", "d$", "dd", "yy"])
+    return cases
+
+
+GROUPS = {"motions": motion_cases, "operators": operator_cases}
 
 
 # MARK: - Random cases
@@ -304,9 +333,20 @@ def random_keys(rng, text):
     count = rng.choice(["", "", "", "2", "3", "9"])
     ascii_only = all(ord(c) < 128 and c != "\t" for c in text)
     moves = [k for k in MOVES if ascii_only or k not in VERTICAL]
-    key = rng.choice(moves)
-    # A 0 after a count is one more digit of it, and the engine drops the count of a, I and A.
-    return key if key in ("0", "a", "I", "A") else count + key
+    # Vertical operators take whole lines, so columns don't matter to them. yk is the exception.
+    edits = [k for k in EDITS if ascii_only or k != "yk"]
+    kind = rng.random()
+    if kind < 0.3:
+        key = rng.choice(moves)
+        # A 0 after a count is one more digit of it, and the engine drops the count of a, I and A.
+        return key if key in ("0", "a", "I", "A") else count + key
+    key = rng.choice(edits)
+    # The engine takes no count with D, C and Y, nor with G and gg after an operator.
+    if key in ("D", "C", "Y") or re.search(r"G|gg", key):
+        return key
+    if len(key) == 2 and key[1] != "0" and rng.random() < 0.3:
+        return count + key[0] + rng.choice(["2", "3"]) + key[1]
+    return count + key
 
 
 def fuzz_cases(number, seed):

@@ -100,6 +100,8 @@ public enum Planner {
             switch input.action {
             case .move(let motion, let count):
                 return try text.planMove(motion, count: count, from: cursor, column: input.column)
+            case .edit(let op, let range):
+                return try text.planEdit(op, range, from: cursor, column: input.column)
             default:
                 return .unsupported
             }
