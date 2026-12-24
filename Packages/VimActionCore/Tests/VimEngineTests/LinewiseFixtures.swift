@@ -14,7 +14,7 @@ let linewiseBasicFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("d"), .swallow),
-            step(.char("j"), .replace([.edit(.delete, .linewiseMotion(.lineDown, count: 1))])),
+            step(.char("j"), .perform(.edit(.delete, .linewiseMotion(.lineDown, count: 1)))),
         ],
         finalMode: .normal
     ),
@@ -23,7 +23,7 @@ let linewiseBasicFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("d"), .swallow),
-            step(.char("k"), .replace([.edit(.delete, .linewiseMotion(.lineUp, count: 1))])),
+            step(.char("k"), .perform(.edit(.delete, .linewiseMotion(.lineUp, count: 1)))),
         ],
         finalMode: .normal
     ),
@@ -32,7 +32,7 @@ let linewiseBasicFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("d"), .swallow),
-            step(.char("G"), .replace([.edit(.delete, .linewiseMotion(.documentEnd, count: 1))])),
+            step(.char("G"), .perform(.edit(.delete, .linewiseMotion(.documentEnd, count: 1)))),
         ],
         finalMode: .normal
     ),
@@ -42,7 +42,7 @@ let linewiseBasicFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.edit(.delete, .linewiseMotion(.documentStart, count: 1))])),
+            step(.char("g"), .perform(.edit(.delete, .linewiseMotion(.documentStart, count: 1)))),
         ],
         finalMode: .normal
     ),
@@ -60,7 +60,7 @@ let linewiseModeTransitionFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("c"), .swallow),
-            step(.char("j"), .replace([.edit(.change, .linewiseMotion(.lineDown, count: 1))])),
+            step(.char("j"), .perform(.edit(.change, .linewiseMotion(.lineDown, count: 1)))),
             step(.char("w"), .passthrough),
         ],
         finalMode: .insert
@@ -71,7 +71,7 @@ let linewiseModeTransitionFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("c"), .swallow),
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.edit(.change, .linewiseMotion(.documentStart, count: 1))])),
+            step(.char("g"), .perform(.edit(.change, .linewiseMotion(.documentStart, count: 1)))),
         ],
         finalMode: .insert
     ),
@@ -80,8 +80,8 @@ let linewiseModeTransitionFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("y"), .swallow),
-            step(.char("k"), .replace([.edit(.yank, .linewiseMotion(.lineUp, count: 1))])),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("k"), .perform(.edit(.yank, .linewiseMotion(.lineUp, count: 1)))),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -91,7 +91,7 @@ let linewiseModeTransitionFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("y"), .swallow),
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.edit(.yank, .linewiseMotion(.documentStart, count: 1))])),
+            step(.char("g"), .perform(.edit(.yank, .linewiseMotion(.documentStart, count: 1)))),
         ],
         finalMode: .normal
     ),
@@ -110,7 +110,7 @@ let linewiseCountFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("2"), .swallow),
-            step(.char("j"), .replace([.edit(.delete, .linewiseMotion(.lineDown, count: 2))])),
+            step(.char("j"), .perform(.edit(.delete, .linewiseMotion(.lineDown, count: 2)))),
         ],
         finalMode: .normal
     ),
@@ -120,7 +120,7 @@ let linewiseCountFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("2"), .swallow),
             step(.char("d"), .swallow),
-            step(.char("j"), .replace([.edit(.delete, .linewiseMotion(.lineDown, count: 2))])),
+            step(.char("j"), .perform(.edit(.delete, .linewiseMotion(.lineDown, count: 2)))),
         ],
         finalMode: .normal
     ),
@@ -131,7 +131,7 @@ let linewiseCountFixtures: [KeySequenceFixture] = [
             step(.char("2"), .swallow),
             step(.char("d"), .swallow),
             step(.char("3"), .swallow),
-            step(.char("j"), .replace([.edit(.delete, .linewiseMotion(.lineDown, count: 6))])),
+            step(.char("j"), .perform(.edit(.delete, .linewiseMotion(.lineDown, count: 6)))),
         ],
         finalMode: .normal
     ),
@@ -152,7 +152,7 @@ let linewiseAbsoluteCountFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("3"), .swallow),
             step(.char("G"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -163,7 +163,7 @@ let linewiseAbsoluteCountFixtures: [KeySequenceFixture] = [
             step(.char("3"), .swallow),
             step(.char("d"), .swallow),
             step(.char("G"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -175,7 +175,7 @@ let linewiseAbsoluteCountFixtures: [KeySequenceFixture] = [
             step(.char("3"), .swallow),
             step(.char("g"), .swallow),
             step(.char("g"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -187,7 +187,7 @@ let linewiseAbsoluteCountFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("g"), .swallow),
             step(.char("g"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -219,7 +219,7 @@ let linewiseGPrefixInvalidFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("g"), .swallow),
             step(.char("w"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -230,7 +230,7 @@ let linewiseGPrefixInvalidFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("g"), .swallow),
             step(.escape, .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),

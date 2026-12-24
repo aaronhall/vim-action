@@ -2,12 +2,12 @@ import Testing
 
 @testable import VimEngine
 
-/// A helper for single fixtures: one movement key in Normal mode → `.replace([.move(...)])`.
+/// A helper for single fixtures: one movement key in Normal mode → `.perform(.move(...))`.
 private func motion(_ name: String, _ key: Key, _ motion: Motion) -> KeySequenceFixture {
     KeySequenceFixture(
         name,
         startMode: .normal,
-        steps: [step(key, .replace([.move(motion)]))],
+        steps: [step(key, .perform(.move(motion, count: 1)))],
         finalMode: .normal
     )
 }
@@ -57,7 +57,7 @@ let documentMotionFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.move(.documentStart)])),
+            step(.char("g"), .perform(.move(.documentStart, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -67,7 +67,7 @@ let documentMotionFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("g"), .swallow),
             step(.char("h"), .swallow),
-            step(.char("h"), .replace([.move(.charLeft)])),
+            step(.char("h"), .perform(.move(.charLeft, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -78,7 +78,7 @@ let documentMotionFixtures: [KeySequenceFixture] = [
             step(.char("g"), .swallow),
             step(.escape, .swallow),
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.move(.documentStart)])),
+            step(.char("g"), .perform(.move(.documentStart, count: 1))),
         ],
         finalMode: .normal
     ),

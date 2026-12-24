@@ -5,7 +5,7 @@ import Testing
 /// Visual mode fixtures — selection extension by motions (+ count), the selection actions `y d x c`,
 /// interaction with Normal pending (3v/dv), and cancel/unmapped edges.
 ///
-/// Output contract: motions emit repeated `extendSelection` (the same count rule as `.move`);
+/// Output contract: motions emit one `extendSelection` with a count (the same rule as `.move`);
 /// line rounding in a linewise session is the adapter's job, so motion output is the same in char and line modes.
 /// (decisions: 20260723_visual-output-contract.md)
 
@@ -17,25 +17,25 @@ let visualFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "w in Visual-char → extends the selection to the next word",
         startMode: .visualChar,
-        steps: [step(.char("w"), .replace([.extendSelection(.wordForward)]))],
+        steps: [step(.char("w"), .perform(.extendSelection(.wordForward, count: 1)))],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
         "j in Visual-line → motion output is the same as char (line rounding is the adapter's job)",
         startMode: .visualLine,
-        steps: [step(.char("j"), .replace([.extendSelection(.lineDown)]))],
+        steps: [step(.char("j"), .perform(.extendSelection(.lineDown, count: 1)))],
         finalMode: .visualLine
     ),
     KeySequenceFixture(
         "$ in Visual-char → extends to the line end",
         startMode: .visualChar,
-        steps: [step(.char("$"), .replace([.extendSelection(.lineEnd)]))],
+        steps: [step(.char("$"), .perform(.extendSelection(.lineEnd, count: 1)))],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
         "G in Visual-char → extends to the document end",
         startMode: .visualChar,
-        steps: [step(.char("G"), .replace([.extendSelection(.documentEnd)]))],
+        steps: [step(.char("G"), .perform(.extendSelection(.documentEnd, count: 1)))],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
@@ -43,35 +43,35 @@ let visualFixtures: [KeySequenceFixture] = [
         startMode: .visualChar,
         steps: [
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.extendSelection(.documentStart)])),
+            step(.char("g"), .perform(.extendSelection(.documentStart, count: 1))),
         ],
         finalMode: .visualChar
     ),
 
-    // Count — the same repeated-output rule as `.move`
+    // Count — the same rule as `.move`
     KeySequenceFixture(
-        "3j in Visual-char → extension repeated 3 times",
+        "3j in Visual-char → one extension with count 3",
         startMode: .visualChar,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("j"), .replace(Array(repeating: VimAction.extendSelection(.lineDown), count: 3))),
+            step(.char("j"), .perform(.extendSelection(.lineDown, count: 3))),
         ],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
-        "12l in Visual-char → two-digit count accumulated, then extended 12 times",
+        "12l in Visual-char → two-digit count accumulated, one extension with count 12",
         startMode: .visualChar,
         steps: [
             step(.char("1"), .swallow),
             step(.char("2"), .swallow),
-            step(.char("l"), .replace(Array(repeating: VimAction.extendSelection(.charRight), count: 12))),
+            step(.char("l"), .perform(.extendSelection(.charRight, count: 12))),
         ],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
         "0 in Visual-char is the lineStart motion when the count slot is empty (the 0 rule)",
         startMode: .visualChar,
-        steps: [step(.char("0"), .replace([.extendSelection(.lineStart)]))],
+        steps: [step(.char("0"), .perform(.extendSelection(.lineStart, count: 1)))],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
@@ -80,7 +80,7 @@ let visualFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("1"), .swallow),
             step(.char("0"), .swallow),
-            step(.char("j"), .replace(Array(repeating: VimAction.extendSelection(.lineDown), count: 10))),
+            step(.char("j"), .perform(.extendSelection(.lineDown, count: 10))),
         ],
         finalMode: .visualChar
     ),
@@ -90,74 +90,71 @@ let visualFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.char("g"), .swallow),
-            step(.char("g"), .replace([.extendSelection(.documentStart)])),
+            step(.char("g"), .perform(.extendSelection(.documentStart, count: 1))),
         ],
         finalMode: .visualChar
     ),
     KeySequenceFixture(
-        "3G in Visual-char → repeated output accepted (the same deferral as Normal motion 3G)",
+        "3G in Visual-char → count passed on (the same deferral as Normal motion 3G)",
         startMode: .visualChar,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("G"), .replace(Array(repeating: VimAction.extendSelection(.documentEnd), count: 3))),
+            step(.char("G"), .perform(.extendSelection(.documentEnd, count: 3))),
         ],
         finalMode: .visualChar
     ),
 
     // Selection actions y d x c
     KeySequenceFixture(
-        "y in Visual-char → copy the selection + collapse, then return to Normal (only y carries clearSelection)",
+        "y in Visual-char → copy the selection, then return to Normal (one action: collapsing is part of the yank)",
         startMode: .visualChar,
-        steps: [step(.char("y"), .replace([.edit(.yank, .selection), .clearSelection]))],
+        steps: [step(.char("y"), .perform(.edit(.yank, .selection)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "d in Visual-char → delete the selection, then return to Normal",
         startMode: .visualChar,
-        steps: [step(.char("d"), .replace([.edit(.delete, .selection)]))],
+        steps: [step(.char("d"), .perform(.edit(.delete, .selection)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "x in Visual-char → same output as d (x ≡ d)",
         startMode: .visualChar,
-        steps: [step(.char("x"), .replace([.edit(.delete, .selection)]))],
+        steps: [step(.char("x"), .perform(.edit(.delete, .selection)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "c in Visual-char → delete the selection and enter Insert",
         startMode: .visualChar,
-        steps: [step(.char("c"), .replace([.edit(.change, .selection)]))],
+        steps: [step(.char("c"), .perform(.edit(.change, .selection)))],
         finalMode: .insert
     ),
     KeySequenceFixture(
         "d in Visual-line → output is the same .selection as char (the line range is adapter selection state)",
         startMode: .visualLine,
-        steps: [step(.char("d"), .replace([.edit(.delete, .selection)]))],
+        steps: [step(.char("d"), .perform(.edit(.delete, .selection)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "s in Visual-char → same output as c (s ≡ c)",
         startMode: .visualChar,
-        steps: [step(.char("s"), .replace([.edit(.change, .selection)]))],
+        steps: [step(.char("s"), .perform(.edit(.change, .selection)))],
         finalMode: .insert
     ),
     // In Vim, S changes the lines covered by the selection linewise — a visualLine session is
-    // already linewise, so the same output as c is correct, and a charwise session first explicitly
-    // emits the line expansion, giving the same action sequence as V then c.
+    // already linewise, so the same output as c is correct, and a charwise session names the
+    // lines in the range, so it stays one action with one outcome.
     KeySequenceFixture(
         "S in Visual-line → same output as c (linewise change)",
         startMode: .visualLine,
-        steps: [step(.char("S"), .replace([.edit(.change, .selection)]))],
+        steps: [step(.char("S"), .perform(.edit(.change, .selection)))],
         finalMode: .insert
     ),
     KeySequenceFixture(
-        "S in Visual-char → line expansion + line change combined (same action sequence as V then c)",
+        "S in Visual-char → one change of the lines it touches",
         startMode: .visualChar,
         steps: [
-            step(
-                .char("S"),
-                .replace([.switchSelectionWise(linewise: true), .edit(.change, .selection)])
-            )
+            step(.char("S"), .perform(.edit(.change, .selectedLines)))
         ],
         finalMode: .insert
     ),
@@ -165,8 +162,8 @@ let visualFixtures: [KeySequenceFixture] = [
         "V then S → select lines, then change them (the workaround path from charwise)",
         startMode: .normal,
         steps: [
-            step(.char("V"), .replace([.beginSelection(linewise: true)])),
-            step(.char("S"), .replace([.edit(.change, .selection)])),
+            step(.char("V"), .perform(.beginSelection(linewise: true))),
+            step(.char("S"), .perform(.edit(.change, .selection))),
         ],
         finalMode: .insert
     ),
@@ -174,9 +171,9 @@ let visualFixtures: [KeySequenceFixture] = [
         "entry to completion: v → extend with w → copy with y → Normal",
         startMode: .normal,
         steps: [
-            step(.char("v"), .replace([.beginSelection(linewise: false)])),
-            step(.char("w"), .replace([.extendSelection(.wordForward)])),
-            step(.char("y"), .replace([.edit(.yank, .selection), .clearSelection])),
+            step(.char("v"), .perform(.beginSelection(linewise: false))),
+            step(.char("w"), .perform(.extendSelection(.wordForward, count: 1))),
+            step(.char("y"), .perform(.edit(.yank, .selection))),
         ],
         finalMode: .normal
     ),
@@ -185,7 +182,7 @@ let visualFixtures: [KeySequenceFixture] = [
         startMode: .visualChar,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("d"), .replace([.edit(.delete, .selection)])),
+            step(.char("d"), .perform(.edit(.delete, .selection))),
         ],
         finalMode: .normal
     ),
@@ -194,7 +191,7 @@ let visualFixtures: [KeySequenceFixture] = [
         startMode: .visualChar,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("c"), .replace([.edit(.change, .selection)])),
+            step(.char("c"), .perform(.edit(.change, .selection))),
         ],
         finalMode: .insert
     ),
@@ -205,7 +202,7 @@ let visualFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("v"), .replace([.beginSelection(linewise: false)])),
+            step(.char("v"), .perform(.beginSelection(linewise: false))),
         ],
         finalMode: .visualChar
     ),
@@ -225,7 +222,7 @@ let visualFixtures: [KeySequenceFixture] = [
         startMode: .visualChar,
         steps: [
             step(.char("3"), .swallow),
-            step(.escape, .replace([.clearSelection])),
+            step(.escape, .perform(.clearSelection)),
         ],
         finalMode: .normal
     ),
@@ -236,7 +233,7 @@ let visualFixtures: [KeySequenceFixture] = [
             step(.char("g"), .swallow),
             step(.char("q"), .swallow),
             // Check that no state is left over — the following motion works normally.
-            step(.char("w"), .replace([.extendSelection(.wordForward)])),
+            step(.char("w"), .perform(.extendSelection(.wordForward, count: 1))),
         ],
         finalMode: .visualChar
     ),

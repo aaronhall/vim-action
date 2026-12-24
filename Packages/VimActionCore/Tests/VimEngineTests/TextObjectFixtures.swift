@@ -34,7 +34,7 @@ let quoteObjectFixtures: [KeySequenceFixture] = scopes.flatMap { scopeKey, scope
             steps: [
                 step(.char("d"), .swallow),
                 step(.char(scopeKey), .swallow),
-                step(.char(key), .replace([.edit(.delete, .textObject(.quote(quote, scope)))])),
+                step(.char(key), .perform(.edit(.delete, .textObject(.quote(quote, scope))))),
             ],
             finalMode: .normal
         )
@@ -54,7 +54,7 @@ let pairObjectFixtures: [KeySequenceFixture] = scopes.flatMap { scopeKey, scope 
             steps: [
                 step(.char("d"), .swallow),
                 step(.char(scopeKey), .swallow),
-                step(.char(key), .replace([.edit(.delete, .textObject(.pair(pair, scope)))])),
+                step(.char(key), .perform(.edit(.delete, .textObject(.pair(pair, scope))))),
             ],
             finalMode: .normal
         )
@@ -74,7 +74,7 @@ let textObjectModeTransitionFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("c"), .swallow),
             step(.char("i"), .swallow),
-            step(.char("\""), .replace([.edit(.change, .textObject(.quote(.double, .inner)))])),
+            step(.char("\""), .perform(.edit(.change, .textObject(.quote(.double, .inner))))),
             step(.char("w"), .passthrough),
         ],
         finalMode: .insert
@@ -85,8 +85,8 @@ let textObjectModeTransitionFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("y"), .swallow),
             step(.char("a"), .swallow),
-            step(.char("("), .replace([.edit(.yank, .textObject(.pair(.paren, .around)))])),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("("), .perform(.edit(.yank, .textObject(.pair(.paren, .around))))),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -109,7 +109,7 @@ let countedTextObjectFixtures: [KeySequenceFixture] = [
             step(.char("3"), .swallow),
             step(.char("i"), .swallow),
             step(.char("w"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -121,7 +121,7 @@ let countedTextObjectFixtures: [KeySequenceFixture] = [
             step(.char("d"), .swallow),
             step(.char("i"), .swallow),
             step(.char("w"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -144,7 +144,7 @@ let countedTextObjectFixtures: [KeySequenceFixture] = [
             step(.char("2"), .swallow),
             step(.char("a"), .swallow),
             step(.char("\""), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -165,7 +165,7 @@ let textObjectInvalidFixtures: [KeySequenceFixture] = [
             step(.char("c"), .swallow),
             step(.char("i"), .swallow),
             step(.char("q"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     )

@@ -15,3 +15,12 @@ func withTemporaryDefaults<T>(_ body: (UserDefaults) throws -> T) rethrows -> T 
     defer { defaults.removePersistentDomain(forName: suiteName) }
     return try body(defaults)
 }
+
+/// The same for a test that waits for something, such as an action's outcome.
+@MainActor
+func withTemporaryDefaults<T>(_ body: @MainActor (UserDefaults) async throws -> T) async rethrows -> T {
+    let suiteName = "VimActionTests." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suiteName)!
+    defer { defaults.removePersistentDomain(forName: suiteName) }
+    return try await body(defaults)
+}

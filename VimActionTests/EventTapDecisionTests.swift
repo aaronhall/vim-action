@@ -58,7 +58,7 @@ let qwertyDecisionFixtures: [EventTapDecisionFixture] = [
         passesThrough: true, finalMode: .insert
     ),
     .init(
-        "Normal: h swallowed (replace — actions go to the execution queue)",
+        "Normal: h swallowed (its action goes to the executor)",
         [KeyStroke(kVK_Escape), KeyStroke(kVK_ANSI_H)],
         passesThrough: false, finalMode: .normal
     ),

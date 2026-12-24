@@ -27,7 +27,7 @@ let changeMotionFixtures: [KeySequenceFixture] = operatorMotionKeys.map { key, m
         startMode: .normal,
         steps: [
             step(.char("c"), .swallow),
-            step(.char(key), .replace([.edit(.change, .motion(motion, count: 1))])),
+            step(.char(key), .perform(.edit(.change, .motion(motion, count: 1)))),
         ],
         finalMode: .insert
     )
@@ -44,7 +44,7 @@ let yankMotionFixtures: [KeySequenceFixture] = operatorMotionKeys.map { key, mot
         startMode: .normal,
         steps: [
             step(.char("y"), .swallow),
-            step(.char(key), .replace([.edit(.yank, .motion(motion, count: 1))])),
+            step(.char(key), .perform(.edit(.yank, .motion(motion, count: 1)))),
         ],
         finalMode: .normal
     )
@@ -62,7 +62,7 @@ let operatorLineFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("c"), .swallow),
-            step(.char("c"), .replace([.edit(.change, .line(count: 1))])),
+            step(.char("c"), .perform(.edit(.change, .line(count: 1)))),
             step(.char("w"), .passthrough),
         ],
         finalMode: .insert
@@ -72,8 +72,8 @@ let operatorLineFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("y"), .swallow),
-            step(.char("y"), .replace([.edit(.yank, .line(count: 1))])),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("y"), .perform(.edit(.yank, .line(count: 1)))),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -83,7 +83,7 @@ let operatorLineFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("2"), .swallow),
             step(.char("c"), .swallow),
-            step(.char("c"), .replace([.edit(.change, .line(count: 2))])),
+            step(.char("c"), .perform(.edit(.change, .line(count: 2)))),
         ],
         finalMode: .insert
     ),
@@ -93,7 +93,7 @@ let operatorLineFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("c"), .swallow),
             step(.char("2"), .swallow),
-            step(.char("c"), .replace([.edit(.change, .line(count: 2))])),
+            step(.char("c"), .perform(.edit(.change, .line(count: 2)))),
         ],
         finalMode: .insert
     ),
@@ -104,7 +104,7 @@ let operatorLineFixtures: [KeySequenceFixture] = [
             step(.char("2"), .swallow),
             step(.char("y"), .swallow),
             step(.char("3"), .swallow),
-            step(.char("y"), .replace([.edit(.yank, .line(count: 6))])),
+            step(.char("y"), .perform(.edit(.yank, .line(count: 6)))),
         ],
         finalMode: .normal
     ),
@@ -123,7 +123,7 @@ let operatorTextObjectFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("c"), .swallow),
             step(.char("i"), .swallow),
-            step(.char("w"), .replace([.edit(.change, .textObject(.word(.inner)))])),
+            step(.char("w"), .perform(.edit(.change, .textObject(.word(.inner))))),
         ],
         finalMode: .insert
     ),
@@ -133,7 +133,7 @@ let operatorTextObjectFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("c"), .swallow),
             step(.char("a"), .swallow),
-            step(.char("w"), .replace([.edit(.change, .textObject(.word(.around)))])),
+            step(.char("w"), .perform(.edit(.change, .textObject(.word(.around))))),
         ],
         finalMode: .insert
     ),
@@ -143,7 +143,7 @@ let operatorTextObjectFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("y"), .swallow),
             step(.char("i"), .swallow),
-            step(.char("w"), .replace([.edit(.yank, .textObject(.word(.inner)))])),
+            step(.char("w"), .perform(.edit(.yank, .textObject(.word(.inner))))),
         ],
         finalMode: .normal
     ),
@@ -153,7 +153,7 @@ let operatorTextObjectFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("y"), .swallow),
             step(.char("a"), .swallow),
-            step(.char("w"), .replace([.edit(.yank, .textObject(.word(.around)))])),
+            step(.char("w"), .perform(.edit(.yank, .textObject(.word(.around))))),
         ],
         finalMode: .normal
     ),
@@ -179,7 +179,7 @@ let mixedOperatorFixtures: [KeySequenceFixture] = mixedOperatorPairs.map { first
         steps: [
             step(.char(first), .swallow),
             step(.char(second), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     )
@@ -199,7 +199,7 @@ let changeInvalidFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("c"), .swallow),
             step(.char("q"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -210,7 +210,7 @@ let changeInvalidFixtures: [KeySequenceFixture] = [
             step(.char("c"), .swallow),
             step(.char("g"), .swallow),
             step(.char("w"), .swallow),
-            step(.char("w"), .replace([.move(.wordForward)])),
+            step(.char("w"), .perform(.move(.wordForward, count: 1))),
         ],
         finalMode: .normal
     ),

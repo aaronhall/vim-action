@@ -5,7 +5,7 @@ import Testing
 /// Fixtures for Normal mode `o`/`O` (open a new line and enter Insert), `p`/`P` (paste) and `u` (delegated to native undo).
 ///
 /// Output contract: the three keys have different count policies — `3o` ignores it (cannot be expressed, the 3i principle),
-/// `3p` is the count of a single action (one edit unit, the 3x rule), `3u` is repeated output (the `.move` rule).
+/// `3p` is the count of a single action (one edit unit, the 3x rule), `3u` is a count of undo steps (the `.move` rule).
 /// (decisions: 20260902_count-policy-expressibility.md)
 
 let openPasteUndoFixtures: [KeySequenceFixture] = [
@@ -13,31 +13,31 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
     KeySequenceFixture(
         "o → open a new line below and enter Insert",
         startMode: .normal,
-        steps: [step(.char("o"), .replace([.openLine(above: false)]))],
+        steps: [step(.char("o"), .perform(.openLine(above: false)))],
         finalMode: .insert
     ),
     KeySequenceFixture(
         "O → open a new line above and enter Insert",
         startMode: .normal,
-        steps: [step(.char("O"), .replace([.openLine(above: true)]))],
+        steps: [step(.char("O"), .perform(.openLine(above: true)))],
         finalMode: .insert
     ),
     KeySequenceFixture(
         "p → paste after the cursor",
         startMode: .normal,
-        steps: [step(.char("p"), .replace([.paste(before: false, count: 1)]))],
+        steps: [step(.char("p"), .perform(.paste(before: false, count: 1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "P → paste before the cursor",
         startMode: .normal,
-        steps: [step(.char("P"), .replace([.paste(before: true, count: 1)]))],
+        steps: [step(.char("P"), .perform(.paste(before: true, count: 1)))],
         finalMode: .normal
     ),
     KeySequenceFixture(
         "u → delegate to native undo once",
         startMode: .normal,
-        steps: [step(.char("u"), .replace([.undo]))],
+        steps: [step(.char("u"), .perform(.undo(count: 1)))],
         finalMode: .normal
     ),
 
@@ -47,7 +47,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("o"), .replace([.openLine(above: false)])),
+            step(.char("o"), .perform(.openLine(above: false))),
         ],
         finalMode: .insert
     ),
@@ -56,7 +56,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("O"), .replace([.openLine(above: true)])),
+            step(.char("O"), .perform(.openLine(above: true))),
         ],
         finalMode: .insert
     ),
@@ -65,7 +65,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("p"), .replace([.paste(before: false, count: 3)])),
+            step(.char("p"), .perform(.paste(before: false, count: 3))),
         ],
         finalMode: .normal
     ),
@@ -74,7 +74,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("P"), .replace([.paste(before: true, count: 3)])),
+            step(.char("P"), .perform(.paste(before: true, count: 3))),
         ],
         finalMode: .normal
     ),
@@ -84,16 +84,16 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("1"), .swallow),
             step(.char("2"), .swallow),
-            step(.char("p"), .replace([.paste(before: false, count: 12)])),
+            step(.char("p"), .perform(.paste(before: false, count: 12))),
         ],
         finalMode: .normal
     ),
     KeySequenceFixture(
-        "3u → undo repeated output ×3 (the .move rule)",
+        "3u → one undo with count 3 (the .move rule)",
         startMode: .normal,
         steps: [
             step(.char("3"), .swallow),
-            step(.char("u"), .replace([.undo, .undo, .undo])),
+            step(.char("u"), .perform(.undo(count: 3))),
         ],
         finalMode: .normal
     ),
@@ -105,7 +105,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("o"), .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -115,7 +115,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("p"), .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -125,7 +125,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("d"), .swallow),
             step(.char("u"), .swallow),
-            step(.char("j"), .replace([.move(.lineDown)])),
+            step(.char("j"), .perform(.move(.lineDown, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -170,7 +170,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.escape, .swallow),
-            step(.char("p"), .replace([.paste(before: false, count: 1)])),
+            step(.char("p"), .perform(.paste(before: false, count: 1))),
         ],
         finalMode: .normal
     ),
@@ -180,7 +180,7 @@ let openPasteUndoFixtures: [KeySequenceFixture] = [
         steps: [
             step(.char("3"), .swallow),
             step(.escape, .swallow),
-            step(.char("u"), .replace([.undo])),
+            step(.char("u"), .perform(.undo(count: 1))),
         ],
         finalMode: .normal
     ),
