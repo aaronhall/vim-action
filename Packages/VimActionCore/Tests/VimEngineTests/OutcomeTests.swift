@@ -97,8 +97,33 @@ private let otherInsertCases: [OutcomeCase] = [
 /// Every command that ends in Insert, except plain `i`, which needs no action.
 private let insertCases = changeCases + otherInsertCases
 
-/// Every command that ends in Visual. A failed switch between the two kinds keeps the kind that is still
-/// on screen.
+/// Every motion in Visual, from both kinds. A motion that failed leaves the session as it was.
+private let visualMotionCases: [OutcomeCase] = {
+    let motions: [(keys: String, motion: Motion)] = [
+        ("h", .charLeft),
+        ("l", .charRight),
+        ("j", .lineDown),
+        ("k", .lineUp),
+        ("w", .wordForward),
+        ("b", .wordBackward),
+        ("e", .wordEndForward),
+        ("0", .lineStart),
+        ("^", .lineFirstNonBlank),
+        ("$", .lineEnd),
+        ("G", .documentEnd),
+        ("gg", .documentStart),
+    ]
+    return [Mode.visualChar, .visualLine].flatMap { mode in
+        motions.map {
+            OutcomeCase(
+                keys: $0.keys, startMode: mode, action: .extendSelection($0.motion, count: 1),
+                onDone: mode, otherwise: mode)
+        }
+    }
+}()
+
+/// Every command that enters Visual or switches its kind. A failed switch keeps the kind that is still on
+/// screen.
 private let visualCases: [OutcomeCase] = [
     OutcomeCase(
         keys: "v", action: .beginSelection(linewise: false), onDone: .visualChar,
@@ -112,9 +137,6 @@ private let visualCases: [OutcomeCase] = [
     OutcomeCase(
         keys: "v", startMode: .visualLine, action: .switchSelectionWise(linewise: false),
         onDone: .visualChar, otherwise: .visualLine),
-    OutcomeCase(
-        keys: "j", startMode: .visualChar, action: .extendSelection(.lineDown, count: 1),
-        onDone: .visualChar, otherwise: .visualChar),
 ]
 
 /// Commands that leave Visual for Normal, which they must do even if the action failed.
@@ -133,7 +155,7 @@ private let leaveVisualCases: [OutcomeCase] = [
 
 @Test(
     "The mode changes only once the outcome is known, and as the outcome says",
-    arguments: insertCases + visualCases + leaveVisualCases, allOutcomes)
+    arguments: insertCases + visualCases + visualMotionCases + leaveVisualCases, allOutcomes)
 func outcomeDecidesMode(_ command: OutcomeCase, _ outcome: ActionOutcome) {
     var engine = command.waitingEngine()
     #expect(engine.mode == command.startMode, "no change before the outcome")

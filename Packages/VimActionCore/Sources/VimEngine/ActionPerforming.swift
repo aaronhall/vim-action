@@ -14,8 +14,9 @@
 /// - Leave the mode alone. For a `change` or `openLine`, prepare the text and the cursor; the engine
 ///   enters Insert when it gets `done`.
 /// - **Stop when its task is cancelled.** That is how a caller interrupts a long action such as `1000j`.
-///   Check `Task.isCancelled` between steps, send nothing more, leave no selection of your own behind,
-///   and return `failed`.
+///   Check `Task.isCancelled` between steps and return `failed`. Send nothing more, with one exception:
+///   if you selected something to carry out this action, collapse that selection first, even if it takes
+///   a key press. Left in place, the next key could replace it.
 ///
 /// In a module whose default isolation is the main actor, declare the conforming type `nonisolated`.
 public protocol ActionPerforming: Sendable {

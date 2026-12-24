@@ -15,9 +15,12 @@ public enum VimAction: Hashable, Sendable {
     case beginSelection(linewise: Bool)
     /// v↔V switch while a session is active — keeps the anchor and only swaps and re-applies the wise.
     /// With no active session, it is treated as a new session like `beginSelection` (defensive rule).
+    /// On any outcome but `done` the engine stays in the old kind of Visual, so leave the session and the
+    /// on-screen selection as they were.
     case switchSelectionWise(linewise: Bool)
     /// A motion in Visual: extends the selection rather than moving, with the same count rule as `move`.
     /// Line rounding in a linewise session is up to the executor, which knows the wise.
+    /// The engine stays in Visual whatever the outcome.
     case extendSelection(Motion, count: Int)
     /// Leaves Visual — clears (collapses) the on-screen selection. The engine returns to Normal whatever
     /// the outcome.

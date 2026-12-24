@@ -76,7 +76,7 @@ Reading a few examples:
 | `ci"` | Change inside the surrounding `"…"` quotes, then enter Insert (📅 planned) |
 | `dgg` / `dG` | Delete whole lines from the cursor to the document start / end |
 
-An invalid sequence (e.g. `dq`) is discarded silently, like in Vim. `c` always finishes by entering Insert mode (`cc`, `c$`, `ciw`, `s`, `S`, …).
+An invalid sequence (e.g. `dq`) is discarded silently, like in Vim. `c` enters Insert mode once the change has worked (`cc`, `c$`, `ciw`, `s`, `S`, …). If it didn't, for example `ci"` on a line without quotes, you are in Normal mode, so what you type next doesn't end up in the text. The same goes for the other commands that end in Insert, except plain `i`, and for entering Visual mode.
 
 > **Clipboard warning.** Delete and change (`x`, `s`, `S`, `D`, `C`, `d…`, `c…`, and their Visual-mode forms) cut through the **system clipboard** — the removed text overwrites whatever you had copied. This is by design: the clipboard acts as Vim's unnamed register, so `p` pastes what you last deleted.
 
