@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "VimActionCore",
+    platforms: [.macOS(.v14)],
     products: [
         .library(name: "VimEngine", targets: ["VimEngine"]),
         .library(name: "VimActionConfig", targets: ["VimActionConfig"]),

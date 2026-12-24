@@ -185,8 +185,8 @@ struct KillSwitchTriggerTests {
 
     /// The counterpart of the autorepeat firing relaxation — fire arrives for every swallowed combo, so the once-only nature of
     /// the effects and fault log is guaranteed by the test-and-set of the kill request latch. The only episode boundary is the toggle returning to on.
-    /// Only invalidating the execution abort latch comes before the dedupe, unconditionally — re-firing cuts the burst too.
-    @Test("Firing happens once per episode — re-firing is a no-op, except the execution abort, which is unconditional")
+    /// What firing does to a running action and to held keys is covered by `KeyHoldingTests`.
+    @Test("Firing happens once per episode — re-firing is a no-op")
     func fireIsOncePerEpisode() async {
         let suiteName = "VimActionTests." + UUID().uuidString
         let defaults = UserDefaults(suiteName: suiteName)!
@@ -195,9 +195,7 @@ struct KillSwitchTriggerTests {
         let controller = EventTapController(defaults: defaults)
         #expect(controller.triggerKillSwitch(), "The first firing of an episode performs the kill")
 
-        let run = controller.executionAbort.beginRun()
         #expect(!controller.triggerKillSwitch(), "Re-firing in the same episode (autorepeat, pressing again) is a no-op")
-        #expect(!controller.executionAbort.isCurrent(run), "Even a no-op re-firing cuts the burst being posted")
         #expect(controller.isKillSwitchRequested)
 
         // Toggle back on = end of the episode — the next combo performs the kill again.

@@ -10,10 +10,10 @@ import Observation
 import os
 import VimEngine
 
-/// Owner of the single main CGEventTap. Feeds keyDown through `KeyTranslator` → `VimEngine` and applies
-/// the engine's decision (pass through / swallow / perform an action) to the event; synthetic events marked by
-/// `ActionExecutor` pass through without reinterpretation. An action goes to the injected executor, and its
-/// outcome goes back to the engine, which only then changes mode.
+/// Owner of the single main CGEventTap. Feeds keyDown through `KeyTranslator` → `KeySequencer`, which owns the
+/// engine, and carries out the answer: pass the event through or swallow it, run an action, send held keys on.
+/// Synthetic events marked by `ActionExecutor` pass through without reinterpretation. An action goes to the
+/// injected executor, and its outcome goes back to the sequencer; until then, new keys are held.
 @MainActor
 @Observable
 final class EventTapController {
@@ -43,7 +43,7 @@ final class EventTapController {
 
     private(set) var status: Status = .waitingForPermission
 
-    /// Current mode — a copy of `engine.mode` after `handle` and `finish`. Observed by the menu bar glyph.
+    /// Current mode — a copy of `sequencer.mode`, taken after every call to it. Observed by the menu bar glyph.
     private(set) var mode: Mode = .insert
 
     /// Interception master toggle (persisted in UserDefaults). Off semantics: release the stream with
@@ -82,10 +82,8 @@ final class EventTapController {
                     startIfPermitted()
                 }
             } else {
-                // Discard the burst being posted — if off only passed keys through and let output already
-                // going out drain to the end, "I turned it off but the document keeps changing". It is just
-                // a lock + increment, so it goes first.
-                executionAbort.invalidate()
+                // First, because it also stops the running action — if off only passed keys through and let
+                // output already going out drain to the end, "I turned it off but the document keeps changing".
                 resetEngine()
                 // cancel before disabling — no new polls fire after this, so the only contention left is
                 // a single in-flight handler.
@@ -119,8 +117,9 @@ final class EventTapController {
         }
     }
 
-    /// Engine ownership — not observed by the UI. Recreated via `updateConfiguration` on config changes.
-    @ObservationIgnored private var engine: VimEngine
+    /// Owns the engine and the held keys — not observed by the UI. Reset via `updateConfiguration` on config
+    /// changes. Call `carryOut` with whatever it returns.
+    @ObservationIgnored private var sequencer: KeySequencer<CGEvent>
     @ObservationIgnored private var configuration: VimEngine.Configuration
     /// `nonisolated` for one reason, the kill switch path — `triggerKillSwitch`, firing during a main stall,
     /// must persist off without waiting for a hop (see the `persistInterceptionEnabled` comment).
@@ -155,9 +154,24 @@ final class EventTapController {
     /// the outcome.
     @ObservationIgnored private let executor: any ActionPerforming
 
-    /// The action being carried out. There is at most one, because the engine hands out the next action only
-    /// after it got the outcome of this one. Readable so that tests can wait for it.
-    @ObservationIgnored private(set) var runningAction: Task<Void, Never>?
+    /// The action being carried out. The next one starts only after it has reported back, unless it was
+    /// cancelled and doesn't do so in time: such an action may still be running beside this one. In a locked box, because the kill switch cancels it from its own
+    /// thread: cancelling is what stops output that is still being posted, and a stuck main thread mustn't
+    /// be in the way of that.
+    @ObservationIgnored private nonisolated let runningActionBox =
+        OSAllocatedUnfairLock<(id: UInt32, task: Task<Void, Never>)?>(initialState: nil)
+    /// Readable so that tests can wait for it.
+    nonisolated var runningAction: Task<Void, Never>? { runningActionBox.withLock { $0?.task } }
+
+    /// Sends held keys on to the app. `nil` under XCTest unless a test injects one: there is no tap then for
+    /// a fence to come back to, so nothing is sent and nothing is waited for.
+    @ObservationIgnored private let sender: ActionExecutor?
+
+    /// Tells the sequencer when one of its time limits is up.
+    @ObservationIgnored private var deadlineTimer: (deadline: Duration, task: Task<Void, Never>)?
+    @ObservationIgnored private let clock: any Clock<Duration>
+    /// Time since this controller was created, on `clock`.
+    @ObservationIgnored private let elapsedTime: () -> Duration
 
     /// Execution failure burst detector — `reportExecutionFailure` is its only consumer.
     @ObservationIgnored private var failureBurst = FailureBurstCounter()
@@ -185,17 +199,6 @@ final class EventTapController {
     /// held back forever after a kill switch", so it is pinned as a contract.
     nonisolated var isKillSwitchRequested: Bool { killSwitchRequested.withLock { $0 } }
 
-    /// Execution abort latch — the signal that cuts a burst being posted. All three setters (new user input,
-    /// master toggle off, kill switch) meet here. Nothing consumes it until the editing code is rebuilt.
-    ///
-    /// The point is that the controller owns it: when an execution sink alone owned its queue, the
-    /// controller had no cancel handle and the kill switch could not stop in-flight work (measured in
-    /// step 0). Whatever posts events has to share this latch and ask it between chunks.
-    ///
-    /// It is internal for the same reason as `isKillSwitchRequested` — a missing invalidation point is a silent
-    /// failure, so tests observe the generation directly to pin it as a contract.
-    @ObservationIgnored nonisolated let executionAbort: ExecutionAbortLatch
-
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
     @ObservationIgnored private var terminationObserver: NSObjectProtocol?
 
@@ -219,11 +222,11 @@ final class EventTapController {
     @ObservationIgnored private nonisolated let watchdogHopPending =
         OSAllocatedUnfairLock(initialState: false)
 
-    /// The four injections are all for tests. With `.standard` for `defaults`, values persisted on the real
-    /// device leak in, since TEST_HOST is the app process. The other three already have defaults that are
+    /// The injections are all for tests. With `.standard` for `defaults`, values persisted on the real
+    /// device leak in, since TEST_HOST is the app process. The others already have defaults that are
     /// harmless under XCTest (no real frontmost app lookup / no AX or notification subscription / an executor
-    /// that does nothing), but tests that **verify the behavior** of the gate, the resolver or the wiring put
-    /// their own in here. `AppState` also injects the gate in production.
+    /// that does nothing / no events sent), but tests that **verify the behavior** of the gate, the resolver or
+    /// the wiring put their own in here. `AppState` also injects the gate in production.
     ///
     /// The defaults are `nil` because of isolation — default argument expressions are evaluated in a
     /// nonisolated context, so `@MainActor` factories cannot go there. `nil` = "use the production default".
@@ -231,13 +234,17 @@ final class EventTapController {
         defaults: UserDefaults = .standard,
         frontmostAppGate: FrontmostAppGate? = nil,
         focusedElement: FocusedElementResolver? = nil,
-        executor: any ActionPerforming = PlaceholderExecutor()
+        executor: any ActionPerforming = PlaceholderExecutor(),
+        sender: ActionExecutor? = nil,
+        clock: any Clock<Duration> = ContinuousClock()
     ) {
         self.defaults = defaults
         self.frontmostAppGate = frontmostAppGate ?? .forCurrentEnvironment()
         self.focusedElement = focusedElement ?? .forCurrentEnvironment()
-        self.executionAbort = ExecutionAbortLatch()
         self.executor = executor
+        self.sender = sender ?? (isRunningUnderXCTest() ? nil : ActionExecutor())
+        self.clock = clock
+        self.elapsedTime = Self.stopwatch(on: clock)
         self.isInterceptionEnabled = defaults.bool(
             forKey: PreferenceKeys.interceptionEnabled, default: true)
         let escapeEnabled = defaults.bool(
@@ -246,7 +253,12 @@ final class EventTapController {
         self.isNormalModeEscapeEnabled = escapeEnabled
         let configuration = makeConfiguration(normalModeEscapeEnabled: escapeEnabled)
         self.configuration = configuration
-        self.engine = VimEngine(configuration: configuration)
+        self.sequencer = KeySequencer(configuration: configuration)
+    }
+
+    private static func stopwatch(on clock: some Clock<Duration>) -> () -> Duration {
+        let start = clock.now
+        return { start.duration(to: clock.now) }
     }
 
     /// Injects a config change — the engine is recreated, so the mode resets to Insert (accepted, since the
@@ -259,13 +271,13 @@ final class EventTapController {
             "Engine recreated — config injected (escapeModifiers=\(String(describing: configuration.normalModeEscapeModifiers), privacy: .public)), mode reset to Insert")
     }
 
-    /// Starts over in Insert. An action still running is told to stop, and its outcome is ignored: it belongs
-    /// to a command the new engine knows nothing about.
+    /// Starts over in Insert and drops the held keys. An action still running is told to stop, and its outcome
+    /// is ignored: it belongs to a command the new engine knows nothing about.
     private func resetEngine() {
         runningAction?.cancel()
-        runningAction = nil
-        engine = VimEngine(configuration: configuration)
-        updateMode(.insert)
+        runningActionBox.withLock { $0 = nil }
+        sequencer.reset(configuration: configuration)
+        carryOut([])
     }
 
     /// **The only place** `mode` is assigned. The equality guard lives here: `@Observable` fires even on an
@@ -606,8 +618,8 @@ final class EventTapController {
 
     /// Reports one execution failure — on a burst (default 5 in 1 second), interception turns off automatically.
     ///
-    /// `finishAction` calls it for every `failed` outcome, so an executor only has to return one — do not
-    /// create a new off path.
+    /// `carryOut` calls it for every action that failed or gave no outcome in time, so an executor only has to
+    /// return `failed` — do not create a new off path.
     ///
     /// Off is just the assignment `isInterceptionEnabled = false` — the didSet of the existing soft-off path
     /// already handles engine Insert reset, watchdog stop, tap disable, race sealing, persistence and the menu
@@ -640,22 +652,24 @@ final class EventTapController {
     /// persistence from flooding.
     @discardableResult
     nonisolated func triggerKillSwitch() -> Bool {
-        // The execution abort latch comes first — "firing is instant, but events already posted drain to the end"
-        // was the kill switch limitation proven in step 0, and this one line closes that window. It is just a lock +
-        // increment, so no step below waits on it. It is **before** the dedupe and unconditional — even on re-firing
-        // it keeps cutting bursts being posted.
-        executionAbort.invalidate()
         // The latch must come **before** the disable — reversed, a disable notification arriving in between would be
         // judged without the latch and the tap would come back. It is test-and-set for the one-time behavior above.
+        // It also comes before cancelling the action: `run` stores its task first and checks the latch after, so
+        // an action that starts at this very moment is cancelled by one side or the other.
         let alreadyRequested = killSwitchRequested.withLock { requested -> Bool in
             let was = requested
             requested = true
             return was
         }
-        guard !alreadyRequested else { return false }
-        if let port = tapPortBox.get() {
+        if !alreadyRequested, let port = tapPortBox.get() {
             CGEvent.tapEnable(tap: port, enable: false)
         }
+        // Stop output still being posted — "firing is instant, but events already posted drain to the end" was the
+        // kill switch limitation proven in step 0. It comes after the disable, because cancelling may run code of
+        // the executor's, which must not be able to delay giving the keyboard back. Held keys can't get out
+        // either: every path that would send them checks the latch.
+        runningAction?.cancel()
+        guard !alreadyRequested else { return false }
         Logger.eventTap.fault("Kill switch fired — main tap disabled immediately")
         // The hop is main.async — it needs the FIFO guarantee for the same reason as the watchdog hop.
         DispatchQueue.main.async {
@@ -672,8 +686,9 @@ final class EventTapController {
         return true
     }
 
-    /// Translates one keyDown into an engine decision and applies it. A pure path independent of tap installation,
-    /// so it is internal — the contract under which it is unit-tested with synthetic CGEvent sequences.
+    /// Translates one keyDown, asks the sequencer what to do with it and does that. A pure path independent of
+    /// tap installation, so it is internal — the contract under which it is unit-tested with synthetic CGEvent
+    /// sequences.
     func handleKeyDown(_ event: CGEvent) -> Unmanaged<CGEvent>? {
         // A synthetic event we posted — passes through at once, without translation or engine reinterpretation.
         // It precedes every guard: "never reinterpret our own output" is an invariant independent of app state
@@ -682,82 +697,156 @@ final class EventTapController {
         guard !SyntheticEventMarker.isMarked(event) else {
             return Unmanaged.passUnretained(event)
         }
-        // A real user key = discard the rest of the burst being posted.
-        //
-        // **Being after the marker guard is the contract** — placed before it, synthetic events we posted would come
-        // back through the tap and cut their own burst (everything after the first chunk discarded).
-        //
-        // **Every** user key sets it, not only keys that start an action (`.perform`). The order inversion proven in
-        // step 0 was `i`+`abc` typed during a burst getting scattered and inserted before the caret arrived, and that
-        // `abc` is passthrough, so looking only at actions would miss the goal. The cost is one lock + one increment,
-        // within the lightweight-callback invariant.
-        executionAbort.invalidate()
-        // Master toggle off — pass everything through before translation (off semantics).
-        guard isInterceptionEnabled else {
+        // Master toggle off — pass everything through before translation (off semantics). The kill switch latch
+        // means the same, a moment earlier: the toggle follows once the main thread gets round to it.
+        guard isInterceptionEnabled, !isKillSwitchRequested else {
             return Unmanaged.passUnretained(event)
         }
         // App gate — in a disabled app, pass through as if VimAction did not exist.
         // It is **before** the engine, so the mode state is naturally frozen: with no reset, the previous mode is
         // still there after visiting a disabled app. Blocking at dispatch time would let the engine swallow keys
-        // as usual with nothing executed — "dead keys".
+        // as usual with nothing executed — "dead keys". Held keys don't matter here: they were typed into
+        // another app, so they are dropped.
         guard !frontmostAppGate.isFrontmostAppDisabled else {
             return Unmanaged.passUnretained(event)
         }
-        // Untranslatable keys always pass through — the translator's contract.
-        guard let key = KeyTranslator.translate(event) else {
+        // An untranslatable key always reaches the app, but it has to wait its turn like any other.
+        let decision = sequencer.keyDown(
+            KeyTranslator.translate(event),
+            isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat) != 0,
+            at: moment,
+            // The original belongs to the system once the callback returns.
+            event: event.copy() ?? event)
+        carryOut(decision.effects)
+
+        // Never log which key it was, passed through or not — that would make it a keylogger.
+        guard !decision.passesThrough else { return Unmanaged.passUnretained(event) }
+        #if DEBUG
+        Logger.eventTap.debug("swallow")
+        #endif
+        return nil
+    }
+
+    /// Catches the fences that come back, and passes every real modifier event on unmodified — modifiers already
+    /// reach the engine through keyDown's flags.
+    func handleFlagsChanged(_ event: CGEvent) -> Unmanaged<CGEvent>? {
+        guard let fence = SyntheticEventMarker.fence(of: event) else {
             return Unmanaged.passUnretained(event)
         }
-        let output = engine.handle(key)
+        if !isKillSwitchRequested {
+            carryOut(sequencer.fenceReturned(fence, at: moment))
+        }
+        return nil
+    }
+
+    /// Now, and the app that has the focus. Only reads caches (the lightweight-callback invariant).
+    private var moment: KeySequencer<CGEvent>.Moment {
+        .init(
+            app: .init(
+                processID: focusedElement.observedProcessID,
+                bundleID: frontmostAppGate.frontmostBundleID),
+            time: elapsedTime())
+    }
+
+    /// Does what the sequencer asks for. To be called after every change to it, also with nothing to do: the
+    /// mode and the time limit may have changed.
+    private func carryOut(_ effects: [KeySequencer<CGEvent>.Effect]) {
         // The equality guard is inside `updateMode`: @Observable fires on assignment alone, without an equality check,
         // so an unconditional assignment would run menu bar SwiftUI invalidation on the callback path for every
         // keyDown while typing in Insert.
-        updateMode(engine.mode)
+        updateMode(sequencer.mode)
+        for effect in effects {
+            switch effect {
+            case .run(let action, let id):
+                run(action, id: id)
+            case .stop:
+                runningAction?.cancel()
+            case .send(let events, let fence):
+                send(events, fence: fence)
+            case .reportFailure(let reason):
+                Logger.eventTap.error("action failed: \(reason, privacy: .public)")
+                reportExecutionFailure()
+            }
+        }
+        updateDeadlineTimer()
+    }
 
-        // Log only swallow/perform — logging passthrough (Insert typing) too would make it a keylogger.
-        switch output {
-        case .passthrough:
-            return Unmanaged.passUnretained(event)
-        case .swallow:
-            #if DEBUG
-            Logger.eventTap.debug("swallow")
-            #endif
-            return nil
-        case .perform(let action):
-            // The target is read **here**: the callback is main-isolated, so reading the caches is only a
-            // synchronous property access (the lightweight-callback invariant), and the values are the snapshot
-            // at key input time.
-            perform(
-                action,
-                on: FocusTarget(
-                    family: focusedElement.family,
-                    processID: focusedElement.observedProcessID,
-                    bundleID: frontmostAppGate.frontmostBundleID))
-            return nil
+    /// Runs one action and reports its outcome. It only starts a task, so the callback isn't held up:
+    /// `ActionPerforming.perform` leaves the main thread.
+    private func run(_ action: VimAction, id: UInt32) {
+        // The target is read **here**: this is main-isolated, so reading the caches is only a synchronous
+        // property access (the lightweight-callback invariant). For a key that was held, that is the focus as
+        // it is now and not when it was typed, because the action before it may have moved it.
+        let target = FocusTarget(
+            family: focusedElement.family,
+            processID: focusedElement.observedProcessID,
+            bundleID: frontmostAppGate.frontmostBundleID)
+        let task = Task { [weak self, executor] in
+            let outcome: ActionOutcome
+            if Task.isCancelled {
+                outcome = .failed("stopped before it started")
+            } else {
+                outcome = await executor.perform(action, on: target)
+            }
+            self?.actionFinished(id, outcome)
+        }
+        runningActionBox.withLock { $0 = (id, task) }
+        // The kill switch may have fired on its own thread just before the line above, and missed this task.
+        if isKillSwitchRequested { task.cancel() }
+    }
+
+    /// The sequencer ignores the outcome of an action it no longer waits for.
+    private func actionFinished(_ id: UInt32, _ outcome: ActionOutcome) {
+        runningActionBox.withLock { if $0?.id == id { $0 = nil } }
+        guard !isKillSwitchRequested else { return }
+        carryOut(sequencer.actionFinished(id, outcome, at: moment))
+    }
+
+    /// Sends held keys to the app, and a fence to find out when they are through. `CGEvent.post` only queues
+    /// them, so this is fine inside the callback.
+    private func send(_ events: [CGEvent], fence: UInt32) {
+        guard let sender else {
+            carryOut(sequencer.fenceReturned(fence, at: moment))
+            return
+        }
+        sender.post(events.flatMap(Self.keyPress))
+        sender.postFence(fence)
+    }
+
+    /// The key-down and a key-up to go with it. The tap doesn't see key-ups, so the real one has usually reached
+    /// the app before the key-down is sent, and an app that tracks keys would think this one is still down. If
+    /// the key is still held, its real key-up comes later as a second one, which does no harm.
+    private static func keyPress(_ keyDown: CGEvent) -> [CGEvent] {
+        guard let keyUp = keyDown.copy() else { return [keyDown] }
+        keyUp.type = .keyUp
+        return [keyDown, keyUp]
+    }
+
+    /// Keeps one timer running for the sequencer's current time limit, or none if there isn't one.
+    private func updateDeadlineTimer() {
+        guard sequencer.deadline != deadlineTimer?.deadline else { return }
+        deadlineTimer?.task.cancel()
+        deadlineTimer = sequencer.deadline.map { deadline in
+            let wait = deadline - elapsedTime()
+            let task = Task { [weak self, clock] in
+                try? await clock.sleep(for: wait)
+                // Cancelling happens on main as well, so there is no gap between this check and the call.
+                guard !Task.isCancelled else { return }
+                self?.deadlineReached()
+            }
+            return (deadline, task)
         }
     }
 
-    /// Runs one action and reports its outcome to the engine. It only starts a task, so the callback isn't
-    /// held up: `ActionPerforming.perform` leaves the main thread.
-    private func perform(_ action: VimAction, on target: FocusTarget) {
-        runningAction = Task { [weak self, executor] in
-            // The engine may have been reset before this task got its turn.
-            guard !Task.isCancelled else { return }
-            let outcome = await executor.perform(action, on: target)
-            // Cancelled means the engine was reset meanwhile. Both happen on main, so there is no gap between
-            // this check and the lines below.
-            guard !Task.isCancelled else { return }
-            self?.finishAction(outcome)
+    private func deadlineReached() {
+        deadlineTimer = nil
+        guard !isKillSwitchRequested else { return }
+        if runningAction == nil {
+            // Now and then this only means that the main thread was busy. Every time, it means that fences don't
+            // come back at all, and each command holds up the next key for the full time limit.
+            Logger.eventTap.notice("sent keys didn't come back through the tap in time — going on without")
         }
-    }
-
-    private func finishAction(_ outcome: ActionOutcome) {
-        runningAction = nil
-        engine.finish(outcome)
-        updateMode(engine.mode)
-        if case .failed(let reason) = outcome {
-            Logger.eventTap.error("action failed: \(reason, privacy: .public)")
-            reportExecutionFailure()
-        }
+        carryOut(sequencer.deadlineReached(at: moment))
     }
 }
 
@@ -782,11 +871,10 @@ private nonisolated func eventTapCallback(
             return nil
         case .keyDown:
             return controller.handleKeyDown(event)
+        case .flagsChanged:
+            return controller.handleFlagsChanged(event)
         default:
-            break
+            return Unmanaged.passUnretained(event)
         }
-        // flagsChanged and the rest pass through unmodified — modifiers already reach the engine through keyDown's
-        // flags, so flagsChanged is not fed to the engine.
-        return Unmanaged.passUnretained(event)
     }
 }

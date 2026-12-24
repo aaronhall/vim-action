@@ -146,25 +146,44 @@ restart.
 ## Architecture big picture
 
 Key input enters through exactly one `CGEventTap` (`EventTapController`) → `KeyTranslator`
-normalizes each `CGEvent` into a `Key` → the pure-Swift **mode engine** (`VimEngine` in
-`Packages/VimActionCore`, no macOS dependencies) turns each complete command into exactly one
-abstract `VimAction`, with its count → the controller hands it, with a `FocusTarget` (what has the
-focus), to an injected executor (`ActionPerforming`) → the executor returns one `ActionOutcome` →
-the controller passes that to `VimEngine.finish(_:)`.
+normalizes each `CGEvent` into a `Key` → `KeySequencer` holds it if an action is running, and
+otherwise passes it to the **mode engine** (`VimEngine`), which turns each complete command into
+exactly one abstract `VimAction`, with its count → the controller hands it, with a `FocusTarget`
+(what has the focus), to an injected executor (`ActionPerforming`) → the executor returns one
+`ActionOutcome` → the controller passes that back to the sequencer. The sequencer and the engine are
+pure Swift in `Packages/VimActionCore`, without macOS dependencies.
 
 **The mode changes only when the outcome arrives.** A command that ends in Insert or Visual enters
 it only on `done`; otherwise the engine goes to Normal, and an edit that didn't happen can't turn
 the next keys into text. (A failed switch between the two kinds of Visual keeps the current kind.)
-While the engine waits, it swallows every key; holding them instead is aaronhall/vim-action#31.
-Plain `i` and `Esc` from Insert need no action, so they switch at once. Resetting the engine cancels
-the running action and ignores its outcome.
+Plain `i` and `Esc` from Insert need no action, so they switch at once.
+
+**Keys typed while an action runs are held, and nothing may overtake them.** After the outcome they go
+through the engine in order, and plain typing is sent on to the app through `ActionExecutor`. A sent
+event takes longer than a key the tap lets through, so after an action, and after sending keys, the
+controller also posts a **fence**: a marked event that does nothing. New keys stay held until it comes
+back through the tap. What to know before changing this:
+
+- With nothing running, a key passes through untouched. Keep it that way.
+- Held keys are dropped if a command that should have entered Insert didn't (they were meant as text),
+  if another app gets the focus, and on every reset (interception off, kill switch, changed setting).
+- `Esc` stops a counted command that has run for 150 ms, unless it belongs to what was typed ahead.
+- An action without an outcome counts as failed after 500 ms, plus 10 ms per further key that its
+  count takes (`VimAction.stepCount`). A fence is given up on after 100 ms.
+- Stopping an action means cancelling its task. Nothing else starts until it reports back, for up to
+  200 ms, because it may still be clearing its selection. The kill switch cancels from its own thread.
+  A reset doesn't wait, and ignores the outcome.
+- Repeats from a held-down key are dropped while keys are being held, and every key we send gets a
+  key-up of its own, because the tap doesn't see the real ones.
+- That fences come back hasn't been tested in a real session yet. If they don't, the log says
+  "sent keys didn't come back through the tap in time" after every command.
 
 **The default executor, `PlaceholderExecutor`, answers `unsupported` to everything**, because the
 code that carries actions out is being rebuilt. To write a real one, read the doc comments on
 `ActionPerforming`, `ActionOutcome`, `FocusTarget` and `VimAction`; they are the whole contract.
 
 Core invariant: interpretation (the engine) and execution are separate; the engine knows nothing
-about how actions are carried out. Engine logic is tested with `swift test`, without macOS. New
+about how actions are carried out. Both it and the sequencer are tested with `swift test`, without macOS. New
 execution code posts synthetic events only through `ActionExecutor`, which stamps them with a
 re-entry marker so the tap doesn't process its own output in an infinite loop.
 
@@ -174,10 +193,8 @@ Around that path:
   (`VimActionConfig` loads it).
 - `FocusedElementResolver` caches the focused element's family off the main thread, through
   `AXRead`.
-- Safety: `KillSwitchTap` (its own tap and thread), the tap watchdog, `ExecutionAbortLatch`
-  (cuts off a burst being posted) and `FailureBurstCounter` (turns interception off after repeated
-  `failed` outcomes). Nothing consumes the latch until execution is rebuilt; aaronhall/vim-action#31
-  decides whether it stays.
+- Safety: `KillSwitchTap` (its own tap and thread), the tap watchdog and `FailureBurstCounter` (turns
+  interception off after repeated `failed` outcomes).
 - UI: the menu bar icon shows the mode; the settings window, launch at login, Dock icon and
   onboarding are all there is besides.
 
@@ -195,12 +212,16 @@ instructions.
 `RecordingExecutor` as `EventTapController(executor:)`, and wait for `runningAction` before asserting;
 `frontmostAppGate:` and `focusedElement:` go in the same way. For synthetic output, inject a collector into `ActionExecutor(postEvent:)` and assert on key
 codes, flags and the marker (creating a `CGEvent` doesn't need TCC, so this runs headless). Its
-default posts real events, so a test must never use it. For the config layer, inject in-memory
+default posts real events, so a test must never use it. For anything about the order of keys, use
+`FakeMac`, which has the system's event queue, an executor you finish by hand and a clock you move by
+hand; in the package, `KeySequencerSimulation` does the same without macOS. Tests don't sleep. For the
+config layer, inject in-memory
 implementations of `ConfigLoader.FileSystem` and `ConfigSeeder.FileSystem`. **No test may touch the
 real `~/.config`.**
 
 **Defaults change under XCTest.** `FrontmostAppGate` and `FocusedElementResolver` are swapped for
-inert versions when running under XCTest. Without that, the gate would read the real frontmost app:
+inert versions when running under XCTest, and the controller sends no held keys or fences (it carries
+on as if they had come back) unless a test injects `sender:`. Without the inert gate, the gate would read the real frontmost app:
 running `xcodebuild test` from Ghostty (which the bundled config turns VimAction off for) would
 switch the gate on, so `handleKeyDown` passes every key through untouched and the key-handling
 tests fail, or pass for the wrong reason. Tests that check behavior must inject their own gate
