@@ -187,6 +187,13 @@ about how actions are carried out. Both it and the sequencer are tested with `sw
 execution code posts synthetic events only through `ActionExecutor`, which stamps them with a
 re-entry marker so the tap doesn't process its own output in an infinite loop.
 
+**Range rules live in `VimPlanner`** (same package, no macOS dependencies): a pure function from a
+window of the text, the selection and a `VimAction` to what to select and what to do with it. No
+executor calls it yet (aaronhall/vim-action#35). Its expected results come from real Vim:
+`Packages/VimActionCore/Scripts/vim-fixtures.py` runs each case through `/usr/bin/vim`, rewrites the
+committed fixtures and the word-class table, and lists every deliberate difference from Vim. To
+change a rule, add a case there and rerun the script; don't edit the generated files.
+
 Around that path:
 
 - `FrontmostAppGate` passes keys through, before the engine, in apps turned off in `config.yaml`

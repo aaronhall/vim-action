@@ -132,4 +132,6 @@ public enum Motion: Hashable, Sendable, CaseIterable {
     case charRightForAppend
     /// `A` only. `$` (lineEnd) lands on the last character, `A` after it — same reason as above.
     case lineEndForAppend
+    /// `I` only. On a line of only blanks `^` lands on the last blank, `I` after it.
+    case lineFirstNonBlankForInsert
 }

@@ -267,7 +267,7 @@ public struct VimEngine: Sendable {
         case .char("a"):
             return perform(.move(.charRightForAppend, count: 1), onDone: .insert)
         case .char("I"):
-            return perform(.move(.lineFirstNonBlank, count: 1), onDone: .insert)
+            return perform(.move(.lineFirstNonBlankForInsert, count: 1), onDone: .insert)
         case .char("A"):
             return perform(.move(.lineEndForAppend, count: 1), onDone: .insert)
         case .char("x"):

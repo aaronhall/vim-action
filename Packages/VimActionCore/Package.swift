@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "VimEngine", targets: ["VimEngine"]),
+        .library(name: "VimPlanner", targets: ["VimPlanner"]),
         .library(name: "VimActionConfig", targets: ["VimActionConfig"]),
     ],
     dependencies: [
@@ -18,6 +19,12 @@ let package = Package(
     targets: [
         .target(name: "VimEngine"),
         .testTarget(name: "VimEngineTests", dependencies: ["VimEngine"]),
+        .target(name: "VimPlanner", dependencies: ["VimEngine"]),
+        .testTarget(
+            name: "VimPlannerTests",
+            dependencies: ["VimPlanner", "VimEngine"],
+            resources: [.copy("Fixtures")]
+        ),
         .target(
             name: "VimActionConfig",
             dependencies: [.product(name: "Yams", package: "Yams")]
