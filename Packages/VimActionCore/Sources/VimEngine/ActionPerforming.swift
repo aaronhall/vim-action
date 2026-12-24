@@ -8,7 +8,8 @@
 ///
 /// What an executor must do:
 /// - **Always return.** Keyboard input waits for the result, so put a time limit on anything that
-///   depends on the app.
+///   depends on the app. The caller has one too: 500 ms, plus 10 ms for each further step of a count,
+///   where one scroll is 30 steps. After that it cancels the call and treats the action as failed.
 /// - Return `done` only when the whole action is finished, including every repetition of its count.
 /// - Never carry out part of an action it can't complete: return `unsupported` before sending anything.
 /// - Leave the mode alone. For a `change` or `openLine`, prepare the text and the cursor; the engine

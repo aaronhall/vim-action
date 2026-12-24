@@ -448,7 +448,7 @@ public struct VimEngine: Sendable {
     /// Why it is normalized in the engine rather than the app layer (`KeyTranslator`): engine fixtures can cover
     /// all three modes. As an intended side effect, Ctrl-[ in Insert also does not reach the app and transitions
     /// to Normal — this clashes with apps that use Ctrl-[, but it is accepted as the core purpose of the alias (escaping Insert).
-    private static func normalized(_ key: Key) -> Key {
+    static func normalized(_ key: Key) -> Key {
         key == .char("[", [.control]) ? .escape : key
     }
 
@@ -472,7 +472,7 @@ public struct VimEngine: Sendable {
     /// a runaway action, so it is clamped here.
     /// The value is based on the upper bound of everyday use — a count over 1,000 is treated as a typo or runaway rather than
     /// intent, and the execution time (even 1,000j takes seconds) is already the practical limit.
-    /// The abort latch only cuts off posting; it cannot reclaim a backlog already posted, so the total itself is
+    /// Stopping an action only cuts off posting; it cannot reclaim a backlog already posted, so the total itself is
     /// reduced — when the cap was 9,999, `9999j` took about 27 seconds to drain in TextEdit (~2.7 ms per event).
     private static let maxCount = 1_000
     /// The scroll cap, lower than `maxCount` because each scroll takes dozens of keystrokes:

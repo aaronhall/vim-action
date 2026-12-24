@@ -26,6 +26,28 @@ struct ActionExecutorTests {
         #expect(posted.allSatisfy { SyntheticEventMarker.isMarked($0) })
     }
 
+    /// This can't show that the ID survives the trip through the system's event queue. `CGEvent.data` is no
+    /// stand-in for that: it loses the marker altogether, which the real trip doesn't.
+    @Test("A fence is a marked modifier event that carries its ID", arguments: [1, 77, UInt32.max])
+    func fenceCarriesItsID(_ id: UInt32) throws {
+        nonisolated(unsafe) var posted: [CGEvent] = []
+        ActionExecutor { posted.append($0) }.postFence(id)
+
+        let fence = try #require(posted.first)
+        #expect(posted.count == 1)
+        #expect(fence.type == .flagsChanged)
+        #expect(SyntheticEventMarker.isMarked(fence))
+        #expect(SyntheticEventMarker.fence(of: fence) == id)
+    }
+
+    @Test("Ordinary posted events and real ones are not fences")
+    func otherEventsAreNotFences() throws {
+        let event = try keyDown(kVK_Escape)
+        #expect(SyntheticEventMarker.fence(of: event) == nil)
+        SyntheticEventMarker.mark(event)
+        #expect(SyntheticEventMarker.fence(of: event) == nil)
+    }
+
     @Test("An unmarked event is not recognized as marked")
     func unmarkedEventIsNotDetected() throws {
         let event = try keyDown(kVK_Escape)

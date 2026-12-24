@@ -35,7 +35,7 @@ Insert mode is transparent: every key passes through to the app unchanged, excep
 
 ### Motions
 
-Motions move the cursor. Every motion accepts a `[count]` prefix (`3w` = three words forward; counts are capped at 1,000).
+Motions move the cursor. Every motion accepts a `[count]` prefix (`3w` = three words forward; counts are capped at 1,000). `Esc` stops a counted command that is taking long, such as `1000j`.
 
 | Key | Motion | Status | Notes |
 |-----|--------|:------:|-------|
