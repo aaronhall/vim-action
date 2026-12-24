@@ -296,9 +296,11 @@ EDITS += ["x", "s", "S", "D", "C", "Y", "dd", "cc", "yy"]
 COUNTED_EDITS = [
     "d2w", "2dw", "2d2w", "c2w", "y2w", "d2e", "c3e", "d2b", "3x", "2s", "2S", "d3l", "d3h", "d2$",
     "2dd", "3yy", "2cc", "dj", "d2j", "y2k", "c2j",
-    "99x", "99s", "99S", "99dd", "99cc", "99yy", "d99w", "c99w", "y99w", "d99e", "d99b", "d99l",
-    "d99h", "d99j", "y99k", "c99$", "99G", "d99G", "y99gg",
+    "99x", "99s", "99S", "99dd", "99cc", "99yy", "99G", "d99G", "y99gg",
 ]
+# A count past the end, with every operator and motion that takes one.
+COUNTED_EDITS += [op + "99" + motion for op in OPERATORS
+                  for motion in ["w", "b", "e", "h", "l", "$", "j", "k"]]
 # Where a delete over several lines does or doesn't become a delete of whole lines.
 LINE_SPANS = ["foo\n\n  bar\nbaz", "  foo\nbar  \n  \nq", "a b  \n\n\n c d", "x\ny", "  \n  "]
 SPANNING = ["dw", "d2w", "d3w", "de", "d2e", "db", "d2b", "cw", "c2w", "ce", "cb", "yw", "y2w", "ye",
@@ -337,6 +339,12 @@ def text_object_cases():
         texts = [t.replace("Q", quote) for t in QUOTE_TEXTS]
         cases += everywhere(texts, scopes("d", [quote]))
         cases += everywhere(texts[:4], scopes("c", [quote]) + scopes("y", [quote]))
+        # Empty lines, the first and last line and the empty document, for c and y too.
+        cases += everywhere(texts[-2:], scopes("c", [quote]) + scopes("y", [quote]))
+        # A string of one kind inside one of another.
+        nested = "a Qx Ry zR wQ b\nRm Qn oQ pR".replace("Q", quote)
+        for other in [q for q in ['"', "'", "`"] if q != quote]:
+            cases += everywhere([nested.replace("R", other)], scopes("d", [quote]))
     for opening, closing, others in [("(", ")", [")", "b"]), ("[", "]", ["]"]),
                                      ("{", "}", ["}", "B"]), ("<", ">", [">"])]:
         texts = [t.replace("O", opening).replace("C", closing).replace("Q", '"') for t in PAIR_TEXTS]
@@ -345,6 +353,10 @@ def text_object_cases():
             cases += everywhere(texts, scopes("c", [opening]) + scopes("y", [opening]))
         else:
             cases += everywhere(texts[:2] + texts[7:9], scopes("c", [opening]) + scopes("y", [opening]))
+        # Words inside, an empty line between, and the empty document.
+        words = "ab Ocd efC gh\n\nij Okl\n  mnC".replace("O", opening).replace("C", closing)
+        cases += everywhere([words, ""], scopes("d", [opening]) + scopes("c", [opening])
+                            + scopes("y", [opening]))
         # The closing bracket and the letter mean the same.
         cases += everywhere(texts[:1], scopes("d", others))
     # A count past the end has no meaning here: the engine takes none with a text object.
