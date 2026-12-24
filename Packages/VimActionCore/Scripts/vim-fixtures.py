@@ -30,18 +30,23 @@ DEVIATIONS = {
     "empty-register": "An empty selection is never cut or copied, so the clipboard keeps what it "
     "had where Vim would empty its register, or put an empty line in it. Some apps cut the whole "
     "line when nothing is selected.",
-    "register-newline": "Changing lines, and cutting or copying the last line (which has no "
-    "newline to take along), leave the final newline off the clipboard. The plan says the content "
-    "is whole lines.",
+    "register-newline": "Changing lines, and cutting or copying the last line, leave the final "
+    "newline off the clipboard. A change keeps the line to type on, so its newline is never cut, "
+    "and the last line has none to take along. The plan says the content is whole lines, so it "
+    "still pastes as lines.",
     "columns": "j and k count columns in characters, not screen cells: apps don't lay text out in "
     "a terminal grid. Vim differs after wide characters and tabs.",
     "characters": "A character is what the user sees as one (a grapheme cluster), so an emoji "
     "made of several code points is never split. Vim steps through some of them.",
     "line-breaks": "CR LF, CR, U+2028 and U+2029 end a line too, as apps treat them.",
     "cancelled-operator": "An operator Vim cancels, such as d9b with too few words before the "
-    "cursor, leaves the cursor where it was. Vim moves it as far as the motion got.",
-    "continued-strings": "When looking for brackets, a backslash at the end of a line doesn't "
-    "carry a quoted string on to the next line.",
+    "cursor, leaves the cursor where it was; Vim moves it as far as the motion got. The planner "
+    "reports nothing to do, which promises that nothing changed, so that c never goes on to type.",
+    "continued-strings": "When looking for brackets, a backslash at the end of a line carries a "
+    "quoted string on to the next line, as in Vim. But where that line or the next has an odd "
+    "number of quotes, Vim sometimes pairs different brackets, so i( and its like can take more "
+    "or less there. Its choice depends on where on the line the search began, in ways a user "
+    "couldn't predict, for the sake of line continuation in C source.",
 }
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -330,7 +335,9 @@ PAIR_TEXTS = ["x Oa bC y", "OaObCcC d", "OCz O C", "no pair", "a O b", "a C b Oc
               # A closing bracket in a character literal; a quote in one, which opens no string; an odd
               # number of quotes, which then don't count; and an escaped backslash, which doesn't
               # escape the bracket after it.
-              "Oa 'C' bC", "Oa 'Q' QCQ bC", "Oa Q C bC", r"Oa \\C bC"]
+              "Oa 'C' bC", "Oa 'Q' QCQ bC", "Oa Q C bC", r"Oa \\C bC",
+              # A backslash that carries a string on to the next line.
+              "Oa Qb\\\nc C d Q eC"]
 
 
 def scopes(op, keys):
@@ -404,7 +411,7 @@ ALPHABET = ["a", "b", "é", " ", " ", "\t", ".", ",", "_", "\n", "\n", '"', "'",
 def random_text(rng):
     alphabet = ALPHABET if rng.random() < 0.5 else rng.sample(ALPHABET, 5) + ["\n", " "]
     text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 24)))
-    # See the "continued-strings" deviation.
+    # No line ends in a backslash: see the "continued-strings" deviation.
     return re.sub(r"\\+(?=\n|$)", "", text)
 
 

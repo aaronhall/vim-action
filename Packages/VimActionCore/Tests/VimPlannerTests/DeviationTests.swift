@@ -38,6 +38,16 @@ func everyKindOfLineBreakEndsALine(lineBreak: String) {
 }
 
 @Test
+func aStringContinuedWithABackslashCanPairBracketsUnlikeVim() {
+    // Vim refuses `di(` here: it counts the line's odd quote by where the search began.
+    let text = "(x\"\")\"\\"
+    let input = PlannerInput(
+        window: text, selection: 1..<1,
+        action: .edit(.delete, .textObject(.pair(.paren, .inner))))
+    #expect(Planner.plan(input) == .plan(EditPlan(selection: 1..<4, steps: [.cut])))
+}
+
+@Test
 func columnsCountCharactersNotCells() {
     // In Vim the second character of the lower line starts in the third cell.
     #expect(caret(in: "abc\n日本語", at: 2, .lineDown) == 6)

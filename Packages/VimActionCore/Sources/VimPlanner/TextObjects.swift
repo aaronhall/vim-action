@@ -231,7 +231,8 @@ extension TextWindow {
     ///
     /// With `seeingQuotes`, it steps over `'x'`, and on a line whose double quotes pair up, a bracket
     /// inside a string doesn't count. A search that starts inside a string takes only brackets inside
-    /// strings, until the next line.
+    /// strings, until the next line. A backslash at the end of a line carries all of that on to the
+    /// next, whose quotes then count even if they don't pair up (`continuedState`).
     private func unopened(
         _ target: Character, against nesting: Character, after from: Int, seeingQuotes: Bool
     ) throws -> Int? {
@@ -239,15 +240,22 @@ extension TextWindow {
         var depth = 0
         var isFirstLine = true
         var line: QuoteState?
+        var previous: QuoteState?
         while let next = try stepForward(position) {
             position = next.position
-            if next.crossedLine { line = nil }
+            if next.crossedLine { (previous, line) = (line, nil) }
 
-            var state =
-                try line
-                ?? (seeingQuotes
-                    ? quoteState(at: position, isFirstLine: isFirstLine && !next.crossedLine)
-                    : QuoteState(counts: false, inside: false, startedInside: false))
+            var state: QuoteState
+            if let line {
+                state = line
+            } else if !seeingQuotes {
+                state = QuoteState(counts: false, inside: false, startedInside: false)
+            } else {
+                state = try quoteState(at: position, isFirstLine: isFirstLine && !next.crossedLine)
+                if let previous, next.crossedLine, try endsInBackslash(position - 1) {
+                    state = continuedState(state, after: previous)
+                }
+            }
             isFirstLine = false
             defer { line = state }
 
@@ -282,6 +290,18 @@ extension TextWindow {
         var inside: Bool
         /// Whether the search began inside a string on this line.
         var startedInside: Bool
+    }
+
+    /// The state at the start of a line that a backslash has carried a string on to. A search that
+    /// didn't start inside one takes an odd number of quotes to mean that the line begins inside it.
+    private func continuedState(_ line: QuoteState, after previous: QuoteState) -> QuoteState {
+        QuoteState(
+            counts: true, inside: !line.counts && !previous.startedInside,
+            startedInside: previous.startedInside)
+    }
+
+    private func endsInBackslash(_ lineEnd: Int) throws -> Bool {
+        try !isLineStart(lineEnd) && character(at: lineEnd - 1) == "\\"
     }
 
     private func quoteState(at position: Int, isFirstLine: Bool) throws -> QuoteState {
