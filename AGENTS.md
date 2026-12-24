@@ -162,8 +162,9 @@ the running action and ignores its outcome.
 
 **The app's executor is `ShortcutExecutor`** (`AppState` injects it). It sends the app's own keyboard
 shortcuts and never reads the text; `ShortcutPlan` holds the sequences, tried in real apps by
-upstream. Away from an input box it only moves and scrolls, and it answers `unsupported` to Visual
-mode, `aw` and the quote and bracket objects. A controller built without an executor gets
+upstream. Away from an input box it only moves and scrolls (and not with `Cmd-←` or `Cmd-→`, which
+go back and forward in a browser), and it answers `unsupported` to Visual mode, `aw` and the quote
+and bracket objects. A controller built without an executor gets
 `PlaceholderExecutor`, which sends nothing and answers `unsupported`. To write another executor, read
 the doc comments on `ActionPerforming`, `ActionOutcome`, `FocusTarget` and `VimAction`; they are the
 whole contract.

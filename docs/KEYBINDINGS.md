@@ -33,7 +33,7 @@ Insert mode is transparent: every key passes through to the app unchanged, excep
 
 ## Normal Mode
 
-**Outside a text field** (a file list, a web page), only motions and scrolling are sent. Edits, paste, undo, redo and `o` / `O` do nothing, because a shortcut meant for text could delete or undo something else there. The same applies while VimAction can't tell what has the focus, just after switching apps. Motions are still keyboard shortcuts, so some mean something else outside text: in a browser, `0` and `$` send `Cmd-←` / `Cmd-→`, which go back and forward.
+**Outside a text field** (a file list, a web page), only motions and scrolling are sent. Edits, paste, undo, redo and `o` / `O` do nothing, because a shortcut meant for text could delete or undo something else there. `0`, `^`, `$`, `I` and `A` do nothing either, because their shortcuts go back and forward in a browser. The same applies while VimAction can't tell what has the focus, just after switching apps. The other motions are still keyboard shortcuts, so they can mean something else outside text: in Finder, `gg` and `G` send `Cmd-↑` / `Cmd-↓`, which open the parent folder and the selected item.
 
 ### Motions
 

@@ -184,6 +184,9 @@ private let editingFixtures: [SequenceFixture] = [
     .init("2P", [cmdLeft, paste, paste], clipboard: "line\n"),
 ]
 
+/// The moves that send `Cmd-←` or `Cmd-→`, which a browser takes as back and forward.
+private let historyKeys = ["0", "^", "$", "3$", "I", "A"]
+
 private let inputBox = FocusTarget(inputBox: .yes)
 
 // MARK: - Test doubles
@@ -308,8 +311,9 @@ struct ShortcutExecutorSequenceTests {
     }
 
     @Test(
-        "Moves and scrolls work outside an input box",
-        arguments: movementFixtures, [FocusTarget.InputBox.no, .unknown])
+        "Other moves and scrolls work outside an input box",
+        arguments: movementFixtures.filter { !historyKeys.contains($0.keys) },
+        [FocusTarget.InputBox.no, .unknown])
     func movesOutsideInputBox(_ fixture: SequenceFixture, _ inputBox: FocusTarget.InputBox) async {
         let harness = Harness()
 
@@ -359,13 +363,20 @@ struct ShortcutExecutorUnsupportedTests {
     }
 
     @Test(
-        "Outside an input box, nothing but moving and scrolling is sent",
+        "Outside an input box, no editing shortcut is sent",
         arguments: editingFixtures, [FocusTarget.InputBox.no, .unknown])
     func outsideInputBox(_ fixture: SequenceFixture, _ inputBox: FocusTarget.InputBox) async {
         let harness = Harness()
         harness.write(fixture.clipboard)
 
         await expectNothingSent(action(fixture.keys), on: FocusTarget(inputBox: inputBox), harness: harness)
+    }
+
+    @Test(
+        "Outside an input box, no move takes a browser back or forward",
+        arguments: historyKeys, [FocusTarget.InputBox.no, .unknown])
+    func browserHistory(_ keys: String, _ inputBox: FocusTarget.InputBox) async {
+        await expectNothingSent(action(keys), on: FocusTarget(inputBox: inputBox))
     }
 
     @Test("A new line is not opened in a single-line field", arguments: ["o", "O"])

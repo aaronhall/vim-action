@@ -67,6 +67,10 @@ nonisolated enum ShortcutPlan {
     static let right = KeyStroke(kVK_RightArrow)
     static let up = KeyStroke(kVK_UpArrow)
     static let down = KeyStroke(kVK_DownArrow)
+    static let commandLeft = KeyStroke(kVK_LeftArrow, .maskCommand)
+    static let commandRight = KeyStroke(kVK_RightArrow, .maskCommand)
+    /// Outside a text field, a browser takes these as back and forward, so no move sends them there.
+    static let browserHistoryKeys = [commandLeft, commandRight]
     /// Not a plain Return, which sends the message in many apps.
     static let newLine = KeyStroke(kVK_Return, .maskShift)
     static let cut = KeyStroke(kVK_ANSI_X, .maskCommand)
@@ -98,15 +102,15 @@ nonisolated enum ShortcutPlan {
             ]
         case .wordBackward: [KeyStroke(kVK_LeftArrow, .maskAlternate)]
         case .wordEndForward: [KeyStroke(kVK_RightArrow, .maskAlternate)]
-        case .lineStart: [KeyStroke(kVK_LeftArrow, .maskCommand)]
+        case .lineStart: [commandLeft]
         // Nor "first non-blank": line start, past the first word, back to its start.
         case .lineFirstNonBlank:
             [
-                KeyStroke(kVK_LeftArrow, .maskCommand),
+                commandLeft,
                 KeyStroke(kVK_RightArrow, .maskAlternate),
                 KeyStroke(kVK_LeftArrow, .maskAlternate),
             ]
-        case .lineEnd, .lineEndForAppend: [KeyStroke(kVK_RightArrow, .maskCommand)]
+        case .lineEnd, .lineEndForAppend: [commandRight]
         case .documentStart: [KeyStroke(kVK_UpArrow, .maskCommand)]
         case .documentEnd: [KeyStroke(kVK_DownArrow, .maskCommand)]
         }

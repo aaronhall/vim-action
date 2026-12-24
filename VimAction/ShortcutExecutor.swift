@@ -13,8 +13,9 @@ import VimEngine
 /// from it. It never reads the app's text; `ShortcutPlan` has the sequences and where they fall short.
 ///
 /// Where the focus isn't known to be an input box, it only moves and scrolls: an editing shortcut sent to
-/// a file list can delete or undo something that isn't text. Visual mode, `aw` and the quote and bracket
-/// objects are `unsupported`.
+/// a file list can delete or undo something that isn't text. The moves that would take a browser back or
+/// forward (`0 ^ $ I A`) are `unsupported` there too, as are Visual mode, `aw` and the quote and bracket
+/// objects everywhere.
 nonisolated final class ShortcutExecutor: ActionPerforming {
     /// What is read from the clipboard, to decide how `p` pastes.
     struct PasteboardReader: Sendable {
@@ -70,7 +71,10 @@ nonisolated final class ShortcutExecutor: ActionPerforming {
         let isInputBox = target.inputBox == .yes
         switch action {
         case .move(let motion, let count):
-            return send(ShortcutPlan.move(motion, count: count))
+            let steps = ShortcutPlan.move(motion, count: count)
+            guard isInputBox || !steps.contains(where: { ShortcutPlan.browserHistoryKeys.contains($0.key) })
+            else { break }
+            return send(steps)
 
         case .scroll(let extent, let forward, let count):
             return send(ShortcutPlan.scroll(extent, forward: forward, count: count))
