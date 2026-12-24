@@ -40,7 +40,7 @@ final class AppState {
         let store = ConfigStore()
         frontmostAppGate = gate
         configStore = store
-        let eventTap = EventTapController(frontmostAppGate: gate)
+        let eventTap = EventTapController(frontmostAppGate: gate, executor: ShortcutExecutor())
         self.eventTap = eventTap
         killSwitch = KillSwitchTap { eventTap.triggerKillSwitch() }
     }
