@@ -42,7 +42,11 @@ extension TextWindow {
             }
             return try plan(op, Span(from: cursor, to: last, linewise: true))
 
-        case .textObject, .selection, .selectedLines:
+        case .textObject(let object):
+            guard let span = try span(of: object, from: cursor) else { return .nothingToDo }
+            return try plan(op, span)
+
+        case .selection, .selectedLines:
             return .unsupported
         }
     }

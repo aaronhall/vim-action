@@ -315,7 +315,45 @@ def operator_cases():
     return cases
 
 
-GROUPS = {"motions": motion_cases, "operators": operator_cases}
+WORD_TEXTS = ["foo  bar.baz \n  qux\n\n  \nz", "  a_b, c!!  \nd", "x y ", ""]
+WORD_OBJECTS = [op + scope + "w" for op in OPERATORS for scope in "ia"]
+
+# Cursor inside, on and outside; none present; unbalanced; nested or side by side. Q is the quote.
+QUOTE_TEXTS = ["say Qhi youQ now", "a QbQ c QdQ  e", "QQ x Q Q", "no quotes", "lone Q here",
+               "a Qb\\Qc Q d\\Q Q", "Qa\nbQ c Q\n\nQx QQ", ""]
+# O and C are the brackets.
+PAIR_TEXTS = ["x Oa bC y", "OaObCcC d", "OCz O C", "no pair", "a O b", "a C b Oc", "OObCCC",
+              "f O\n  a\n  OC\nC z", "x\n  O\n    a\n  C", "O\nC", "O\n\n  C", "Oab\n  cdC",
+              "O\n a C\nb O c\nC", "a QOQ OCbC d\nOQ CQ c", "a\\OC OxC \\C", ""]
+
+
+def scopes(op, keys):
+    return [op + scope + key for scope in "ia" for key in keys]
+
+
+def text_object_cases():
+    cases = everywhere(WORD_TEXTS, WORD_OBJECTS)
+    for quote in ['"', "'", "`"]:
+        texts = [t.replace("Q", quote) for t in QUOTE_TEXTS]
+        cases += everywhere(texts, scopes("d", [quote]))
+        cases += everywhere(texts[:4], scopes("c", [quote]) + scopes("y", [quote]))
+    for opening, closing, others in [("(", ")", [")", "b"]), ("[", "]", ["]"]),
+                                     ("{", "}", ["}", "B"]), ("<", ">", [">"])]:
+        texts = [t.replace("O", opening).replace("C", closing).replace("Q", '"') for t in PAIR_TEXTS]
+        cases += everywhere(texts, scopes("d", [opening]))
+        if opening in "({":
+            cases += everywhere(texts, scopes("c", [opening]) + scopes("y", [opening]))
+        else:
+            cases += everywhere(texts[:2] + texts[7:9], scopes("c", [opening]) + scopes("y", [opening]))
+        # The closing bracket and the letter mean the same.
+        cases += everywhere(texts[:1], scopes("d", others))
+    # A count past the end has no meaning here: the engine takes none with a text object.
+    cases += everywhere([UNICODE, "(héllo 👍) \"日本語 テキスト\" [한국어]"],
+                        ["diw", "daw", "di\"", "da\"", "di(", "da(", "di[", "ci]"])
+    return cases
+
+
+GROUPS = {"motions": motion_cases, "operators": operator_cases, "text-objects": text_object_cases}
 
 
 # MARK: - Random cases
@@ -326,7 +364,9 @@ ALPHABET = ["a", "b", "é", " ", " ", "\t", ".", ",", "_", "\n", "\n", '"', "'",
 
 def random_text(rng):
     alphabet = ALPHABET if rng.random() < 0.5 else rng.sample(ALPHABET, 5) + ["\n", " "]
-    return "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 24)))
+    text = "".join(rng.choice(alphabet) for _ in range(rng.randrange(0, 24)))
+    # See the "continued-strings" deviation.
+    return re.sub(r"\\+\n", "\n", text)
 
 
 def random_keys(rng, text):
@@ -336,7 +376,9 @@ def random_keys(rng, text):
     # Vertical operators take whole lines, so columns don't matter to them. yk is the exception.
     edits = [k for k in EDITS if ascii_only or k != "yk"]
     kind = rng.random()
-    if kind < 0.3:
+    if kind < 0.45:
+        return rng.choice(OPERATORS) + rng.choice("ia") + rng.choice("w\"'`([{<")
+    if kind < 0.65:
         key = rng.choice(moves)
         # A 0 after a count is one more digit of it, and the engine drops the count of a, I and A.
         return key if key in ("0", "a", "I", "A") else count + key
