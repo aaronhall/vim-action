@@ -1,28 +1,23 @@
-# <결정 제목>
+# <The decision in one line>
 
-<!-- 파일명 규칙: yyyymmdd_<kebab-case-title>.md — 날짜는 결정일. 이 문서는 결정의 불변 스냅샷이며, 기록 후 수정하지 않습니다 (Superseded 마킹 1줄 제외). -->
+<!-- File name: yyyymmdd_<kebab-case-slug>.md — the date is the day of the decision. Up to 40 lines. Delete this comment. -->
 
-- **결정일**: YYYY-MM-DD
+- **Decided**: YYYY-MM-DD
 
-## 결정
+## Decision
 
-무엇을 결정했는가, 한두 문장으로.
+- What was decided. One or two lines
 
-## 배경·근거 (왜)
+## Reasons
 
-이 결정이 필요해진 배경과 선택의 이유. 코드에서 역추적할 수 없는 맥락이 여기 들어갑니다.
+- Why this choice. Only the context that cannot be read in the repository: outside constraints (macOS, TCC, an app's AX behaviour), measurements (conditions and numbers), the reason for differing from Vim
 
-## 검토한 대안
+## Rejected alternatives
 
-- **<대안>**: 왜 기각했는가.
+| Alternative | Why rejected |
+|---|---|
+| <alternative> | <one line> |
 
-(검토한 대안이 없었다면 이 섹션은 삭제.)
+## Previous decision <!-- Only when overturning a decision in effect. Otherwise delete the section -->
 
-## 영향 범위
-
-- 갱신한 architecture reference: [<파일명>](../../architecture/references/<파일명>.md)
-- 영향받는 코드 경로, 문서 등.
-
-## Supersedes
-
-- [yyyymmdd_옛문서.md](yyyymmdd_옛문서.md) — 뒤집은 결정. (해당 없으면 이 섹션은 삭제. 옛 문서 상단에 Superseded 마킹 1줄을 추가하고 인덱스에서 제거했는지 확인.)
+- [yyyymmdd_old.md](yyyymmdd_old.md) — what it was before and why it changed, in two or three lines. Mark the top of the old document and remove its row from the table in the same change
