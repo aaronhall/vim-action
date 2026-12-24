@@ -387,6 +387,7 @@ struct ShortcutExecutorUnsupportedTests {
 
 struct ShortcutExecutorBehaviorTests {
     private let gap = Harness.Entry.pause(ShortcutExecutor.keyGap)
+    private let burstPause = Harness.Entry.pause(ShortcutExecutor.burstGap)
 
     @Test("The keys of a cut or copy are 5 ms apart", arguments: ["dd", "yy", "3x", "diw", "o", "O"])
     func gapsBetweenEditKeys(_ keys: String) async {
@@ -424,15 +425,34 @@ struct ShortcutExecutorBehaviorTests {
             ])
     }
 
-    @Test("A long counted move goes out in bursts with a pause between")
-    func longMovesPause() async {
+    @Test(
+        "A long run of moves, scrolls, undos or redos goes out in bursts of 8 keys, 2 ms apart",
+        arguments: [("20j", down), ("⌃d", down), ("20u", undo), ("20⌃r", redo)] as [(String, KeyStroke)])
+    func longRunsPause(_ keys: String, _ stroke: KeyStroke) async {
         let harness = Harness()
 
-        _ = await run(action("20j"), with: harness.executor())
+        _ = await run(action(keys), with: harness.executor())
 
-        let burst = Array(repeating: Harness.Entry.key(down), count: 8)
-        let pause = [Harness.Entry.pause(ShortcutExecutor.burstGap)]
-        #expect(harness.log == burst + pause + burst + pause + burst.prefix(4))
+        #expect(ShortcutExecutor.burstGap == .milliseconds(2))
+        let count = harness.keys.count
+        #expect(count > 8)
+        let expected = (0..<count).flatMap { index -> [Harness.Entry] in
+            index > 0 && index % 8 == 0 ? [burstPause, .key(stroke)] : [.key(stroke)]
+        }
+        #expect(harness.log == expected)
+    }
+
+    @Test("Repeated pastes go out in bursts too")
+    func repeatedPastesPause() async {
+        let harness = Harness()
+        harness.write("word")
+
+        _ = await run(action("20p"), with: harness.executor())
+
+        // The arrow and the first paste, then the rest, paused after every 8th key.
+        let pastes = { (count: Int) in Array(repeating: Harness.Entry.key(paste), count: count) }
+        #expect(
+            harness.log == [.key(right), gap] + pastes(7) + [burstPause] + pastes(8) + [burstPause] + pastes(5))
     }
 
     /// On a French keyboard the QWERTY position of Z types `w`, so `u` would close the window.
@@ -550,6 +570,17 @@ struct ShortcutExecutorBehaviorTests {
 
         #expect(outcome == .failed("stopped"))
         #expect(harness.keys == [cmdLeft, shift(down), left])
+    }
+
+    @Test("Stopping between the copy and its collapse still collapses the selection")
+    func stopsAfterCopy() async {
+        let harness = Harness()
+        harness.cancel(afterKeys: 3)
+
+        let outcome = await run(action("yy"), with: harness.executor())
+
+        #expect(outcome == .failed("stopped"))
+        #expect(harness.keys == [cmdLeft, shift(down), copy, left])
     }
 
     @Test("Stopping before anything is selected sends no collapse")

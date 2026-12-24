@@ -82,7 +82,7 @@ If anything ever misbehaves, **`Ctrl-Option-Cmd-Esc` is the kill switch** — it
 
 ## Keybindings
 
-Visual mode is being rebuilt and doesn't work on `main` yet; the rest does, in the fields your app's keyboard shortcuts can edit:
+Visual mode, `aw` and the quote and bracket objects are being rebuilt and don't work on `main` yet; the rest does, in the fields your app's keyboard shortcuts can edit:
 
 | Keys | What they do |
 |------|--------------|

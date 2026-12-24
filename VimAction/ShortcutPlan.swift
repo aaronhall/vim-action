@@ -57,8 +57,8 @@ nonisolated struct ShortcutStep: Equatable, Sendable {
 /// (git history at commit `3924469`), where they were tried in real apps.
 ///
 /// Nothing here reads the app's text, so a few sequences go wrong at the edge of a line or document:
-/// `x` at the end of a line takes the newline, and `dw` on the last word may select nothing.
-/// `docs/KEYBINDINGS.md` lists these.
+/// `x` at the end of a line takes the newline, and `dw` inside the last word of the text takes the letters
+/// before the cursor. `docs/KEYBINDINGS.md` lists these.
 ///
 /// Command keys carry their QWERTY key codes (`X`, `C`, `V`, `Z`). The executor replaces them with the
 /// keys that type those letters in the current layout.
@@ -67,8 +67,7 @@ nonisolated enum ShortcutPlan {
     static let right = KeyStroke(kVK_RightArrow)
     static let up = KeyStroke(kVK_UpArrow)
     static let down = KeyStroke(kVK_DownArrow)
-    /// Not a plain Return, which sends the message in many apps
-    /// (`20260730_openline-return-sequence.md` has why `O` then goes up).
+    /// Not a plain Return, which sends the message in many apps.
     static let newLine = KeyStroke(kVK_Return, .maskShift)
     static let cut = KeyStroke(kVK_ANSI_X, .maskCommand)
     static let copy = KeyStroke(kVK_ANSI_C, .maskCommand)
@@ -83,7 +82,7 @@ nonisolated enum ShortcutPlan {
 
     // MARK: - Moves
 
-    /// The keys for one motion (`20260726_word-forward-first-nonblank-multi-stroke.md`).
+    /// The keys for one motion.
     static func keys(for motion: Motion) -> [KeyStroke] {
         switch motion {
         case .charLeft: [left]
@@ -219,6 +218,8 @@ nonisolated enum ShortcutPlan {
 
     // MARK: - Other commands
 
+    /// `O` breaks the line at its start and then goes up. Going up first would do nothing on the first line,
+    /// so `O` would act like `o` there.
     static func openLine(above: Bool) -> [ShortcutStep] {
         move(above ? .lineStart : .lineEnd, count: 1)
             + [.plain(newLine)] + (above ? [.plain(up)] : [])

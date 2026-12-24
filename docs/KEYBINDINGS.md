@@ -107,7 +107,7 @@ Each cell answers: can this operator take this target?
 - `gg` / `G` targets: any count makes the command invalid (absolute line targets like Vim's `d3G` are not supported).
 - Text objects: counts are not accepted (`d2iw` is invalid).
 
-**Note on `cw`:** as in Vim, `cw` is special-cased — it changes to the *end* of the word under the cursor (like `ce`), not to where `dw` would delete (on whitespace it changes just the remaining whitespace, also like Vim).
+**Note on `cw`:** as in Vim, `cw` is special-cased — it changes to the *end* of the word under the cursor (like `ce`), not to where `dw` would delete. Unlike Vim, on whitespace it changes through the end of the next word.
 
 #### Text object keys
 
@@ -148,8 +148,9 @@ Text objects (`iw`, `i(`, …) are not available in Visual mode.
 VimAction doesn't read the text, so it can't see where the cursor is. These follow from that:
 
 - **Line edges.** `x`, `s` or `dl` at the end of a line takes the newline and joins the next line; `dh` at the start of a line does the same with the line above. `dw` on the last word of a line takes the newline too.
-- **Words.** `cw` or `ce` on the last letter of a word also changes the next word. `diw` with the cursor on two or more spaces or punctuation marks takes the next word.
-- **Nothing to select.** `D` at the end of a line, or `dw` on the last word of the text, selects nothing. Some apps then cut the whole line.
+- **The wrong line.** With the cursor after the last character of a line, which is where `Esc` leaves it when you were typing there, `a` goes to the start of the next line, and `p` of characters pastes there. On an empty or blank line, `^` and `I` go to the next line's first word, and `I` starts typing there. `d^` or `c^` on an empty line deletes the newline.
+- **Words.** `diw` with the cursor on a space or punctuation mark takes the next word. `dw` or `yw` inside the last word of the text takes that word from its start, including the letters before the cursor.
+- **Nothing to select.** `D` at the end of a line, or `dw` at the start of the last word of the text, selects nothing. Some apps then cut the whole line. `Y`, `y$` or `yw` with nothing to select also moves the cursor one character left.
 - **First and last line.** `dk` on the first line and `dj` on the last still delete a line. `dgg` on the last line leaves that line, and `dG` leaves an empty one.
 - **Pasting the last line.** A line copied from the very end of the text has no newline, so `p` or `P` joins it to the line you paste it on. On the last line, `p` pastes whole lines above it.
 - **Wrapped text.** A "line" is a line on screen, so in wrapped text `dd` takes one row of a paragraph.
